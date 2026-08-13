@@ -17,9 +17,9 @@ class UniverseBleScanner(
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private var callback: ScanCallback? = null
 
-    fun start(sessionToken: String) {
+    fun start(sessionToken: String): Boolean {
         stop()
-        val scanner = adapter?.bluetoothLeScanner ?: return onError("ble_scanner_unavailable")
+        val scanner = adapter?.bluetoothLeScanner ?: run { onError("ble_scanner_unavailable"); return false }
         val token = Base64.decode(sessionToken, Base64.NO_WRAP).copyOf(6)
         val filter = ScanFilter.Builder().setServiceData(UniverseBleConstants.SERVICE_PARCEL_UUID, token).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
@@ -28,7 +28,7 @@ class UniverseBleScanner(
             override fun onScanFailed(errorCode: Int) = onError("ble_scan_$errorCode")
         }
         callback = next
-        try { scanner.startScan(listOf(filter), settings, next) } catch (_: SecurityException) { onError("nearby_permission_denied") }
+        return try { scanner.startScan(listOf(filter), settings, next); true } catch (_: SecurityException) { onError("nearby_permission_denied"); false }
     }
 
     fun stop() {

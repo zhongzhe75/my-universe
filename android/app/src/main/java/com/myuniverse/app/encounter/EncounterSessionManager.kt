@@ -53,7 +53,6 @@ object EncounterSessionManager {
         json.put("integrity", EncounterProtocolCodec.bootstrapIntegrity(json))
         session = next; localKeys = keyPair; bootstrap = EncounterProtocolCodec.encodeBootstrap(json); bleSessionToken = token
         EncounterDiagnostics.begin(AppContextHolder.context, "INITIATOR", id)
-        EncounterDiagnostics.success("ROLE_READY", "[Initiator] Encounter role ready")
         emitState()
         return next
     }

@@ -1,6 +1,6 @@
 # Android Build
 
-本文说明从源码构建 `v0.11.0-preview`。当前 Application ID 为 `com.myuniverse.app`，versionCode 为 `13`，target/compile SDK 为 `35`，min SDK 为 `23`。
+本文说明从源码构建 `v0.11.0-preview`。当前 Application ID 为 `com.myuniverse.app`，versionCode 为 `15`，target/compile SDK 为 `35`，min SDK 为 `23`。
 
 ## Toolchain
 
@@ -74,4 +74,3 @@ Production keystore 尚未最终配置。没有 production signing 时生成的 
 ## Offline boundary
 
 npm 和 Gradle 会联网下载构建依赖。安装完成后的 App runtime 不需要账号、后端或网络请求；Android manifest 不声明 Internet permission。
-

@@ -16,6 +16,7 @@ class UniverseNfcReader(
     private val onBootstrap: (ByteArray) -> Unit,
     private val onError: (String, String?) -> Unit,
     private val onEnabled: () -> Unit,
+    private val onReaderModeChanged: (Boolean) -> Unit,
 ) : NfcAdapter.ReaderCallback {
     private val adapter = NfcAdapter.getDefaultAdapter(activity)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -30,14 +31,16 @@ class UniverseNfcReader(
     }
 
     fun onResume() {
+        EncounterDiagnostics.lifecycle("RESUMED")
         if (requested) enableIfResumed()
     }
 
     fun onPause() {
+        EncounterDiagnostics.lifecycle("PAUSED", enabled)
         if (enabled) {
             try { adapter?.disableReaderMode(activity) } catch (_: Exception) { }
             enabled = false
-            EncounterDiagnostics.error("NFC_READER_ENABLED", "NFC_HANDOFF_FAILED", "Reader Mode was suspended while the Activity left RESUMED")
+            onReaderModeChanged(false)
         }
     }
 
@@ -46,6 +49,7 @@ class UniverseNfcReader(
         activity.runOnUiThread {
             try { if (enabled) adapter?.disableReaderMode(activity) } catch (_: Exception) { }
             enabled = false
+            onReaderModeChanged(false)
         }
     }
 
@@ -55,6 +59,7 @@ class UniverseNfcReader(
             val resumed = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)
                 ?: (!activity.isFinishing && !activity.isDestroyed)
             if (!resumed) return@post
+            EncounterDiagnostics.lifecycle("RESUMED")
             val current = adapter ?: return@post onError("NFC_UNAVAILABLE", "No NFC adapter")
             if (!current.isEnabled) return@post onError("NFC_DISABLED", "NFC is disabled")
             try {
@@ -69,6 +74,7 @@ class UniverseNfcReader(
                     extras,
                 )
                 enabled = true
+                onReaderModeChanged(true)
                 EncounterDiagnostics.success("NFC_READER_ENABLED", "[Receiver] ReaderMode enabled")
                 onEnabled()
             } catch (error: Exception) {
@@ -81,6 +87,7 @@ class UniverseNfcReader(
     override fun onTagDiscovered(tag: Tag) {
         if (!enabled || processing) return
         processing = true
+        EncounterDiagnostics.readerCallback()
         EncounterDiagnostics.success("NFC_TAG_DISCOVERED", "[Receiver] Tag discovered")
         val iso = IsoDep.get(tag)
         if (iso == null) {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  canShowEncounterProposal, NativeLifecycleSimulation, remoteEncounterIdentityFromTransport,
+  canShowEncounterProposal, formatEncounterDiagnostics, NativeLifecycleSimulation, remoteEncounterIdentityFromTransport,
 } from './EncounterDiagnostics'
 
 describe('native encounter lifecycle policy', () => {
@@ -38,5 +38,21 @@ describe('native encounter lifecycle policy', () => {
     expect(alice?.displayName).not.toBe('Bob')
     expect(canShowEncounterProposal({ bootstrapValidated: true, remoteHintReceived: true, secureChannelEstablished: true, proposalReceived: true, remoteIdentity: alice })).toBe(true)
     expect(canShowEncounterProposal({ bootstrapValidated: true, remoteHintReceived: true, secureChannelEstablished: false, proposalReceived: true, remoteIdentity: alice })).toBe(false)
+  })
+
+  it('exports role routing, lifecycle and Reader callback evidence without secrets', () => {
+    const text = formatEncounterDiagnostics({
+      transport: 'NATIVE', role: 'INITIATOR', session: 'ACTIVE', steps: [],
+      nativeState: { readerMode: false, hceSession: true, bleAdvertise: true, bleScan: false, gattServer: true, gattClient: false },
+      activityLifecycleState: 'RESUMED', readerCallbackReceived: false, readerCallbackCount: 0,
+      aid: { configuredAid: 'F04D', readerAid: 'F04D', hceAid: 'F04D', match: true },
+    })
+    expect(text).toContain('Device role: INITIATOR')
+    expect(text).toContain('Reader Mode: OFF')
+    expect(text).toContain('HCE Session: ON')
+    expect(text).toContain('BLE Advertise: ON')
+    expect(text).toContain('GATT Server: ON')
+    expect(text).toContain('Reader callback: no')
+    expect(text).not.toMatch(/secret|private key/i)
   })
 })

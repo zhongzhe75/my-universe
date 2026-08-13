@@ -2,11 +2,11 @@ import type { RemoteEncounterIdentity, ZodiacId } from '../models/universe'
 
 export const encounterDiagnosticSteps = [
   'SESSION_CREATED', 'ROLE_READY',
-  'NFC_READER_REQUESTED', 'NFC_READER_ENABLED', 'HCE_SERVICE_READY',
+  'NFC_READER_REQUESTED', 'NFC_READER_ENABLED', 'HCE_SERVICE_READY', 'HCE_READY',
   'NFC_TAG_DISCOVERED', 'ISODEP_AVAILABLE', 'ISODEP_CONNECTED',
   'SELECT_AID_SENT', 'SELECT_AID_RESPONSE_RECEIVED', 'AID_VALIDATED',
   'BOOTSTRAP_RECEIVED', 'BOOTSTRAP_VALIDATED',
-  'BLE_SCAN_STARTED', 'BLE_ADVERTISEMENT_FOUND', 'BLE_GATT_CONNECTING',
+  'BLE_ADVERTISER_READY', 'GATT_SERVER_READY', 'BLE_SCAN_STARTED', 'BLE_ADVERTISEMENT_FOUND', 'BLE_GATT_CONNECTING',
   'BLE_GATT_CONNECTED', 'BLE_SERVICES_DISCOVERED', 'BLE_NOTIFICATIONS_READY',
   'ECDH_STARTED', 'SECURE_CHANNEL_ESTABLISHED',
   'REMOTE_HINT_RECEIVED', 'PROPOSAL_RECEIVED', 'PUBLIC_PROFILE_RECEIVED',
@@ -38,12 +38,26 @@ export interface EncounterAidDiagnostics {
   match: boolean
 }
 
+export interface EncounterNativeTransportState {
+  readerMode: boolean
+  hceSession: boolean
+  bleAdvertise: boolean
+  bleScan: boolean
+  gattServer: boolean
+  gattClient: boolean
+}
+
 export interface EncounterDiagnostics {
   transport: EncounterTransportKind
   role?: 'INITIATOR' | 'RECEIVER'
   session: 'INACTIVE' | 'ACTIVE' | 'COMPLETED' | 'ERROR'
   sessionId?: string
   androidVersion?: string
+  nativeState?: EncounterNativeTransportState
+  activityLifecycleState?: 'UNKNOWN' | 'RESUMED' | 'PAUSED'
+  readerCallbackReceived?: boolean
+  readerCallbackCount?: number
+  readerModeBeforePause?: boolean
   steps: EncounterDiagnosticStep[]
   lastError?: EncounterDiagnosticError
   aid: EncounterAidDiagnostics
@@ -54,7 +68,7 @@ export const standardizedEncounterErrorCodes = [
   'TAG_NOT_ISODEP', 'ISODEP_CONNECT_FAILED', 'SELECT_AID_FAILED', 'SELECT_AID_REJECTED',
   'BOOTSTRAP_INVALID', 'BOOTSTRAP_EXPIRED', 'BLE_SCAN_FAILED', 'BLE_SESSION_NOT_FOUND',
   'GATT_CONNECT_FAILED', 'GATT_SERVICE_NOT_FOUND', 'SECURE_CHANNEL_FAILED',
-  'REMOTE_IDENTITY_MISSING', 'SAME_UNIVERSE', 'SESSION_TIMEOUT',
+  'REMOTE_IDENTITY_MISSING', 'SAME_UNIVERSE', 'ROLE_INVARIANT_VIOLATION', 'SESSION_TIMEOUT',
 ] as const
 
 export type StandardizedEncounterErrorCode = typeof standardizedEncounterErrorCodes[number]
@@ -107,12 +121,21 @@ export function formatEncounterDiagnostics(value: EncounterDiagnostics): string 
     ...(value.androidVersion ? [`Android: ${value.androidVersion}`] : []),
     `Session: ${value.session}`,
     '',
-    `ReaderMode: ${yes('NFC_READER_ENABLED')}`,
+    `Reader Mode: ${value.nativeState?.readerMode ? 'ON' : 'OFF'}`,
+    `HCE Session: ${value.nativeState?.hceSession ? 'ON' : 'OFF'}`,
+    `BLE Advertise: ${value.nativeState?.bleAdvertise ? 'ON' : 'OFF'}`,
+    `BLE Scan: ${value.nativeState?.bleScan ? 'ON' : 'OFF'}`,
+    `GATT Server: ${value.nativeState?.gattServer ? 'ON' : 'OFF'}`,
+    `GATT Client: ${value.nativeState?.gattClient ? 'ON' : 'OFF'}`,
+    `Activity lifecycle: ${value.activityLifecycleState ?? 'UNKNOWN'}`,
+    `Reader before pause: ${value.readerModeBeforePause === undefined ? 'unknown' : value.readerModeBeforePause ? 'ON' : 'OFF'}`,
+    `Reader callback: ${value.readerCallbackReceived ? `yes (${value.readerCallbackCount ?? 1})` : 'no'}`,
+    '',
     `TagDiscovered: ${yes('NFC_TAG_DISCOVERED')}`,
     `IsoDep: ${yes('ISODEP_CONNECTED')}`,
     `AID: ${yes('AID_VALIDATED') ? 'ok' : 'pending/fail'}`,
     `Bootstrap: ${yes('BOOTSTRAP_VALIDATED') ? 'validated' : 'pending/fail'}`,
-    `BLE Scan: ${yes('BLE_SCAN_STARTED') ? 'started' : 'not started'}`,
+    `BLE Scan Gate: ${yes('BLE_SCAN_STARTED') ? 'started' : 'not started'}`,
     `Secure Channel: ${yes('SECURE_CHANNEL_ESTABLISHED') ? 'established' : 'not established'}`,
     `Remote Profile: ${yes('PUBLIC_PROFILE_RECEIVED') ? 'received' : 'not received'}`,
     '',

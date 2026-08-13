@@ -49,7 +49,7 @@ AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，�
 - GitHub 仓库最终 public/private 选择、Description、Topics 与 Security Advisory 设置。
 - 是否创建 `v0.11.0-preview` Release；本 Preview 不应附 APK。
 - Production keystore/signing 的最终配置。
-- 第二轮两台真实 Android 设备的 NFC/BLE smoke/regression 验证（Physical validation in progress）。
+- 修复 role routing 后的下一轮两台真实 Android 设备 NFC/BLE smoke/regression 验证（Physical validation in progress）。
 
 ## Sensitive and path scans
 
@@ -68,17 +68,17 @@ AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，�
 ## Validation
 
 - TypeScript typecheck：通过。
-- Vitest：40 files / 251 tests 通过；新增 Native lifecycle、strict AID、BLE gate 与 self-fallback regression。
+- Vitest：40 files / 254 tests 通过；新增 Native lifecycle、strict AID、BLE gate、self-fallback 与 role-specific ready copy regression。
 - Playwright：第二次全量 73 passed / 4 recording-only skipped；Encounter 12/12 与 Backup 6/6 通过。首次全量唯一既有 Planet 拖拽时序失败已单独复跑并在第二次全量通过。
 - Production Web build：通过。
 - 缺少 `src/content/private.ts` 时 typecheck 和 production build：通过，确认 public fallback 可用。
 - Capacitor sync Android：通过。
-- Android `testDebugUnitTest`：20 tests 通过；Capacitor sync 与 `assembleDebug` 通过。
+- Android `testDebugUnitTest`：24 tests 通过；新增 Initiator/Receiver route plan、readiness 与 mixed-role invariant tests；Capacitor sync 与 `assembleDebug` 通过。
 - 生成的 Debug APK 和所有 test/build output 均被忽略，不作为发布资产。
 
 ## Final public boundary
 
-首次物理 smoke test 已定位 Reader Mode Activity 生命周期和本机 hint 冒充 remote 的假阳性；修复使用统一 Native diagnostics、严格 APDU 校验与 NFC→BLE gate，当前处于第二轮物理验证。Production signing 未完成，License 未选择；这些是已如实披露的 Preview 限制。
+第一次物理 smoke test 已定位 Reader Mode Activity 生命周期和本机 hint 冒充 remote 的假阳性；第二轮录像又定位到 Receiver transport 泄漏进 Initiator 会话以及共享 ready copy 的 role routing 缺陷。当前修复增加 transport generation guard、Native role invariant 与角色专属 readiness，仍待下一轮物理验证。Production signing 未完成，License 未选择；这些是已如实披露的 Preview 限制。
 
 # READY TO PUSH
 

@@ -9,6 +9,7 @@ import android.util.Base64
 
 class UniverseBleAdvertiser(
     context: Context,
+    private val onStarted: () -> Unit,
     private val onError: (String) -> Unit,
 ) {
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -23,6 +24,7 @@ class UniverseBleAdvertiser(
         // list would overflow the 31-byte legacy advertisement on some devices.
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).setIncludeTxPowerLevel(false).addServiceData(UniverseBleConstants.SERVICE_PARCEL_UUID, token).build()
         val next = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) = onStarted()
             override fun onStartFailure(errorCode: Int) = onError("ble_advertise_$errorCode")
         }
         callback = next

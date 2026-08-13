@@ -13,10 +13,11 @@ import {
   type EncounterDiagnostics,
 } from '../../core/proximity/EncounterDiagnostics'
 
-type EncounterRole = 'initiator' | 'receiver'
-type ControllerPhase = 'idle' | 'checking' | 'ready' | 'preparing_nfc' | 'waiting' | 'confirming_remote' | 'proposal' | 'connecting' | 'transferring' | 'complete' | 'declined' | 'error'
+export type EncounterRole = 'initiator' | 'receiver'
+type ControllerPhase = 'idle' | 'checking' | 'ready' | 'preparing_initiator' | 'preparing_nfc' | 'waiting' | 'confirming_remote' | 'proposal' | 'connecting' | 'transferring' | 'complete' | 'declined' | 'error'
 export interface EncounterControllerState {
   phase: ControllerPhase
+  role?: EncounterRole
   capabilities?: EncounterCapabilities
   session?: EncounterSession
   proposal?: RelationshipProposalPreview
@@ -81,6 +82,7 @@ class NativeEncounterController {
     await this.initialize()
     this.resetRuntime()
     this.role = 'initiator'; this.relationship = relationship; this.targetPeerId = peerUniverseId
+    this.patch({ role: 'initiator', phase: 'preparing_initiator', session: undefined, proposal: relationship, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
     const snapshot = universeRepository.getSnapshot(); const owner = snapshot.owner!
     this.localProfile = await publicProfileService.generate(snapshot, new Date().toISOString())
     const hint: EncounterPeerHint = { universeFingerprint: identityService.fingerprintFor(owner.universeId), ...(snapshot.publicProfileSettings.displayName ? { displayName: owner.displayName } : {}), ...(owner.zodiacId ? { zodiacId: owner.zodiacId } : {}), ...(snapshot.publicProfileSettings.planet ? { planetDesignation: snapshot.universe.planetState.designation } : {}) }
@@ -88,16 +90,19 @@ class NativeEncounterController {
     const session = peerUniverseId
       ? await universeEncounterNative.updateRelationship(peerUniverseId, relationship as unknown as Record<string, unknown>, hint as unknown as Record<string, unknown>, owner.universeId)
       : await universeEncounterNative.startInitiator({ mode, relationship, peerUniverseId, peerHint: hint, initiatorUniverseId: owner.universeId })
+    if (!this.acceptSession(session, 'initiator')) return
     this.patch({ session, phase: 'waiting', proposal: relationship, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
   }
 
   async startSync(peerUniverseId: string): Promise<void> {
     await this.initialize(); this.resetRuntime(); this.role = 'initiator'; this.targetPeerId = peerUniverseId
+    this.patch({ role: 'initiator', phase: 'preparing_initiator', session: undefined, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
     const snapshot = universeRepository.getSnapshot(); const owner = snapshot.owner!; const peer = snapshot.peers.find((item) => item.peerUniverseId === peerUniverseId); const pending = snapshot.encounters.pendingCommits.find((item) => item.peerUniverseId === peerUniverseId)
     if ((!peer?.authentication || peer.authState !== 'verified') && !pending?.authentication) throw new Error('relationship_not_verified')
     this.localProfile = await publicProfileService.generate(snapshot, new Date().toISOString())
     const hint: EncounterPeerHint = { universeFingerprint: identityService.fingerprintFor(owner.universeId), ...(snapshot.publicProfileSettings.displayName ? { displayName: owner.displayName } : {}), ...(owner.zodiacId ? { zodiacId: owner.zodiacId } : {}), planetDesignation: snapshot.universe.planetState.designation }
     const session = await universeEncounterNative.startInitiator({ mode: 'existing_peer_sync', peerUniverseId, peerHint: hint, initiatorUniverseId: owner.universeId })
+    if (!this.acceptSession(session, 'initiator')) return
     this.patch({ session, phase: 'waiting', remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
   }
 
@@ -105,8 +110,9 @@ class NativeEncounterController {
     await this.initialize(); this.resetRuntime(); this.role = 'receiver'
     const snapshot = universeRepository.getSnapshot()
     this.localProfile = await publicProfileService.generate(snapshot, new Date().toISOString())
-    this.patch({ phase: 'preparing_nfc', session: undefined, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
+    this.patch({ role: 'receiver', phase: 'preparing_nfc', session: undefined, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
     const session = await universeEncounterNative.startReceiver(snapshot.owner!.universeId)
+    if (!this.acceptSession(session, 'receiver')) return
     const diagnostics = await universeEncounterNative.diagnostics()
     if (!diagnosticSucceeded(diagnostics, 'NFC_READER_ENABLED')) return this.fail('READER_MODE_ENABLE_FAILED')
     this.patch({ session, diagnostics, phase: 'waiting' })
@@ -119,11 +125,12 @@ class NativeEncounterController {
     if (this.localProfile) await universeEncounterNative.sendSecureMessage('PUBLIC_PROFILE', { profile: this.localProfile as unknown as Record<string, unknown> })
   }
 
-  async cancel(): Promise<void> { await universeEncounterNative.cancel(); this.resetRuntime(); this.patch({ phase: 'idle', session: undefined, proposal: undefined, remoteIdentity: undefined, transferProgress: 0 }) }
+  async cancel(): Promise<void> { await universeEncounterNative.cancel(); this.resetRuntime(); this.patch({ phase: 'idle', role: undefined, session: undefined, proposal: undefined, remoteIdentity: undefined, transferProgress: 0 }) }
   async openSettings(kind: 'nfc' | 'bluetooth'): Promise<void> { await universeEncounterNative.openSystemSettings(kind) }
 
   private async onSecure(event: unknown): Promise<void> {
     const session = isRecord(event) ? event as unknown as EncounterSession : this.value.session
+    if (session && !this.acceptSessionEvent(session)) return
     this.secureChannelEstablished = true
     this.patch({ session, phase: 'connecting' })
     this.maybeShowProposal()
@@ -132,8 +139,10 @@ class NativeEncounterController {
 
   private onPeerDetected(event: unknown): void {
     if (!isRecord(event)) return
-    const remoteIdentity = remoteEncounterIdentityFromTransport(event.remoteIdentity, 'nfc_bootstrap')
     const session = isRecord(event.session) ? event.session as unknown as EncounterSession : this.value.session
+    if (!session || !this.acceptSessionEvent(session)) return
+    if (this.role !== 'receiver') return this.abortRoleInvariant('Initiator received a Reader peerDetected event')
+    const remoteIdentity = remoteEncounterIdentityFromTransport(event.remoteIdentity, 'nfc_bootstrap')
     if (!remoteIdentity) return this.fail('REMOTE_IDENTITY_MISSING')
     const localUniverseId = universeRepository.getSnapshot().owner?.universeId
     if (remoteIdentity.universeId === localUniverseId) return this.fail('SAME_UNIVERSE')
@@ -148,6 +157,7 @@ class NativeEncounterController {
 
   private onProposal(event: unknown): void {
     if (!isRecord(event) || !isRecord(event.proposal)) return
+    if (this.role !== 'receiver') return this.abortRoleInvariant('Initiator received a Receiver proposal event')
     this.relationship = event.proposal as unknown as RelationshipProposalPreview
     this.proposalReceived = true
     this.patch({ proposal: this.relationship })
@@ -171,7 +181,7 @@ class NativeEncounterController {
 
   private async onNativeEvent(event: unknown): Promise<void> {
     if (!isRecord(event) || typeof event.messageType !== 'string') {
-      if (isRecord(event) && typeof event.state === 'string') this.patch({ session: event as unknown as EncounterSession })
+      if (isRecord(event) && typeof event.state === 'string' && this.acceptSessionEvent(event as unknown as EncounterSession)) this.patch({ session: event as unknown as EncounterSession })
       return
     }
     const payload = isRecord(event.payload) ? event.payload : {}
@@ -287,9 +297,16 @@ class NativeEncounterController {
   private onDiagnostics(event: unknown): void {
     if (!isRecord(event) || !Array.isArray(event.steps)) return
     const diagnostics = event as unknown as EncounterDiagnostics
+    if (this.value.session?.sessionId && diagnostics.sessionId && diagnostics.sessionId !== this.value.session.sessionId) return
+    const diagnosticRole = diagnostics.role?.toLowerCase() as EncounterRole | undefined
+    if (diagnosticRole && this.role && diagnosticRole !== this.role) {
+      if (this.value.session?.sessionId === diagnostics.sessionId) this.abortRoleInvariant(`Diagnostics role ${diagnosticRole} did not match ${this.role}`)
+      return
+    }
+    if (diagnostics.lastError?.code === 'ROLE_INVARIANT_VIOLATION') return this.fail('ROLE_INVARIANT_VIOLATION')
     this.bootstrapValidated = diagnosticSucceeded(diagnostics, 'BOOTSTRAP_VALIDATED')
     this.secureChannelEstablished = diagnosticSucceeded(diagnostics, 'SECURE_CHANNEL_ESTABLISHED')
-    const readerEnabled = diagnosticSucceeded(diagnostics, 'NFC_READER_ENABLED')
+    const readerEnabled = diagnostics.nativeState?.readerMode ?? diagnosticSucceeded(diagnostics, 'NFC_READER_ENABLED')
     const lifecyclePhase = this.role === 'receiver' && this.value.phase === 'waiting' && !readerEnabled
       ? 'preparing_nfc'
       : this.role === 'receiver' && this.value.phase === 'preparing_nfc' && readerEnabled
@@ -298,16 +315,36 @@ class NativeEncounterController {
     this.patch({ diagnostics, ...(lifecyclePhase ? { phase: lifecyclePhase } : {}) })
   }
   private maybeShowProposal(): void {
+    if (this.role !== 'receiver') return
     if (canShowEncounterProposal({ bootstrapValidated: this.bootstrapValidated, remoteHintReceived: Boolean(this.value.remoteIdentity), secureChannelEstablished: this.secureChannelEstablished, proposalReceived: this.proposalReceived, remoteIdentity: this.value.remoteIdentity })) this.patch({ phase: 'proposal' })
   }
+  private acceptSession(session: EncounterSession, expected: EncounterRole): boolean {
+    if (session.role === expected) return true
+    this.abortRoleInvariant(`start${expected} returned ${session.role}`)
+    return false
+  }
+  private acceptSessionEvent(session: EncounterSession): boolean {
+    if (!this.role || session.role !== this.role) {
+      if (this.value.session?.sessionId === session.sessionId) this.abortRoleInvariant(`Session event role ${session.role} did not match ${this.role ?? 'NONE'}`)
+      return false
+    }
+    if (this.value.session?.sessionId && this.value.session.sessionId !== session.sessionId) return false
+    return true
+  }
+  private abortRoleInvariant(message: string): void { void universeEncounterNative.cancel(); this.fail('ROLE_INVARIANT_VIOLATION'); console.error(`[Encounter role invariant] ${message}`) }
   private fail(errorCode: string): void { const normalized = errorCode.toUpperCase(); this.patch({ phase: 'error', errorCode: normalized, resultMessage: encounterErrorText(normalized) }) }
-  private resetRuntime(): void { this.remoteProfile = undefined; this.relationshipId = undefined; this.relationshipSecret = undefined; this.commitId = undefined; this.sentReady = false; this.initiatedCommit = false; this.relationship = undefined; this.targetPeerId = undefined; this.bootstrapValidated = false; this.secureChannelEstablished = false; this.proposalReceived = false; this.value = { ...this.value, proposal: undefined, remoteIdentity: undefined } }
+  private resetRuntime(): void { this.role = undefined; this.remoteProfile = undefined; this.relationshipId = undefined; this.relationshipSecret = undefined; this.commitId = undefined; this.sentReady = false; this.initiatedCommit = false; this.relationship = undefined; this.targetPeerId = undefined; this.bootstrapValidated = false; this.secureChannelEstablished = false; this.proposalReceived = false; this.value = { ...this.value, role: undefined, session: undefined, proposal: undefined, remoteIdentity: undefined } }
   private patch(next: Partial<EncounterControllerState>): void { this.value = { ...this.value, ...next }; this.listeners.forEach((listener) => listener()) }
 }
 
 export function encounterErrorText(code: string): string {
   const normalized = code.toLowerCase()
-  if (normalized.includes('nfc') || normalized.includes('isodep') || normalized.includes('aid') || normalized.includes('bootstrap')) return 'NFC 连接没有完成，请让两台设备重新靠近。'
+  if (code === 'ROLE_INVARIANT_VIOLATION') return '相遇端角色发生冲突，本次连接已安全终止。'
+  if (code === 'NFC_UNAVAILABLE') return '当前设备没有可用的 NFC。'
+  if (code === 'NFC_DISABLED') return 'NFC 尚未开启，请开启后重试。'
+  if (code === 'READER_MODE_ENABLE_FAILED') return '《我的宇宙》未能启用 NFC Reader，请保持应用在前台后重试。'
+  if (code === 'NFC_HANDOFF_FAILED') return 'NFC 没有被《我的宇宙》正确接收，请返回后重试。'
+  if (normalized.includes('isodep') || normalized.includes('aid') || normalized.includes('bootstrap') || code === 'TAG_NOT_ISODEP') return 'NFC 连接没有完成，请让两台设备重新靠近。'
   if (normalized.includes('bluetooth') || normalized.includes('ble') || normalized.includes('gatt')) return '未能建立附近传输，请确认蓝牙已开启。'
   if (normalized.includes('permission')) return '附近设备权限未开启，因此暂时无法使用碰一碰。'
   if (code === 'SAME_UNIVERSE') return '检测到同一宇宙的另一安装实例。'

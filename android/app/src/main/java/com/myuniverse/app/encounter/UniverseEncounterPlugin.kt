@@ -24,6 +24,9 @@ import com.myuniverse.app.encounter.ble.UniverseGattClient
 import com.myuniverse.app.encounter.ble.UniverseGattServer
 import com.myuniverse.app.encounter.nfc.UniverseNfcReader
 import com.myuniverse.app.encounter.protocol.EncounterCapabilityRules
+import com.myuniverse.app.encounter.protocol.EncounterNativeTransportState
+import com.myuniverse.app.encounter.protocol.EncounterRole
+import com.myuniverse.app.encounter.protocol.EncounterRoleRouting
 import com.myuniverse.app.encounter.protocol.EncounterTransportGate
 import java.nio.charset.StandardCharsets
 import org.json.JSONObject
@@ -42,6 +45,8 @@ class UniverseEncounterPlugin : Plugin() {
     private var scanner: UniverseBleScanner? = null
     private var gattServer: UniverseGattServer? = null
     private var gattClient: UniverseGattClient? = null
+    private var nativeState = EncounterNativeTransportState()
+    private var transportGeneration = 0L
     private val handler = Handler(Looper.getMainLooper())
 
     override fun load() {
@@ -71,22 +76,32 @@ class UniverseEncounterPlugin : Plugin() {
         if (!ensureReady(call, requireAdvertising = false)) return
         try {
             val localUniverseId = call.getString("localUniverseId") ?: return call.reject("localUniverseId is required")
+            closeTransports()
             EncounterSessionManager.setLocalUniverseId(localUniverseId)
             val session = EncounterSessionManager.startReceiver()
+            val generation = transportGeneration
+            check(EncounterRoleRouting.startPlan(EncounterRole.RECEIVER).readerModeEnableCount == 1)
             var resolved = false
-            nfcReader = UniverseNfcReader(activity, { bytes ->
+            val reader = UniverseNfcReader(activity, { bytes ->
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseNfcReader
                 try {
                     EncounterSessionManager.acceptBootstrap(bytes)
                     EncounterSessionManager.current()?.let { scheduleTimeout(it.sessionId, it.expiresAt) }
                     startScanner()
                 } catch (error: Exception) { fail(error.message ?: "BOOTSTRAP_INVALID", error.message) }
             }, { code, message ->
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseNfcReader
                 if (!resolved) { resolved = true; call.reject(code) }
                 fail(code, message)
             }, {
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseNfcReader
                 EncounterDiagnostics.success("ROLE_READY", "[Receiver] Encounter role ready")
                 if (!resolved) { resolved = true; call.resolve(JSObject(session.asJson().toString())) }
-            }).also { it.requestStart() }
+            }, { enabled ->
+                if (isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) updateNativeState(nativeState.copy(readerMode = enabled), "ReaderMode")
+            })
+            nfcReader = reader
+            reader.requestStart()
             scheduleTimeout(session.sessionId, session.expiresAt)
         } catch (error: Exception) { call.reject(error.message ?: "Unable to receive encounter", error) }
     }
@@ -143,38 +158,75 @@ class UniverseEncounterPlugin : Plugin() {
         try { beginInitiator(JSONObject(options.toString()), call) } catch (error: Exception) { call.reject(error.message ?: "Unable to update relationship", error) }
     }
 
-    override fun handleOnResume() { nfcReader?.onResume() }
-    override fun handleOnPause() { nfcReader?.onPause() }
+    override fun handleOnResume() {
+        if (EncounterSessionManager.current()?.role == EncounterRole.INITIATOR && nfcReader != null) {
+            failRoleInvariant("Initiator retained a Receiver NFC reader during Activity resume")
+            return
+        }
+        if (EncounterSessionManager.current()?.role == EncounterRole.INITIATOR) EncounterDiagnostics.lifecycle("RESUMED")
+        nfcReader?.onResume()
+    }
+    override fun handleOnPause() {
+        if (EncounterSessionManager.current()?.role == EncounterRole.INITIATOR) EncounterDiagnostics.lifecycle("PAUSED")
+        nfcReader?.onPause()
+    }
     override fun handleOnDestroy() { closeTransports(); EncounterSessionManager.cancel(); EncounterSessionManager.eventSink = null; EncounterDiagnostics.eventSink = null }
 
-    private fun startGattServer(onReady: () -> Unit) {
-        gattServer = UniverseGattServer(
+    private fun startGattServer(generation: Long, sessionId: String, onReady: () -> Unit, onStartError: (String) -> Unit) {
+        if (!requireRole(EncounterRole.INITIATOR, "startGattServer")) return
+        val server = UniverseGattServer(
             context,
-            onReady,
-            { advertiser?.stop(); EncounterDiagnostics.success("BLE_GATT_CONNECTED", "[Initiator] GATT connected"); EncounterSessionManager.markBleConnected() },
-            { handleIncoming(it, true) },
-            { code -> fail(code) },
-        ).also { it.start() }
+            {
+                if (!isActiveTransport(generation, sessionId, EncounterRole.INITIATOR)) return@UniverseGattServer
+                if (!updateNativeState(nativeState.copy(gattServer = true), "GATT server ready")) return@UniverseGattServer
+                EncounterDiagnostics.success("GATT_SERVER_READY", "[Initiator] GATT server ready")
+                onReady()
+            },
+            {
+                if (!isActiveTransport(generation, sessionId, EncounterRole.INITIATOR)) return@UniverseGattServer
+                advertiser?.stop()
+                updateNativeState(nativeState.copy(bleAdvertise = false), "GATT connected")
+                EncounterDiagnostics.success("BLE_GATT_CONNECTED", "[Initiator] GATT connected")
+                EncounterSessionManager.markBleConnected()
+            },
+            { if (isActiveTransport(generation, sessionId, EncounterRole.INITIATOR)) handleIncoming(it, true) },
+            { code -> if (isActiveTransport(generation, sessionId, EncounterRole.INITIATOR)) onStartError(code) },
+        )
+        gattServer = server
+        server.start()
     }
 
     private fun startScanner() {
+        if (!requireRole(EncounterRole.RECEIVER, "startBleScan")) return
         if (!EncounterTransportGate.mayStartBleScan(EncounterSessionManager.bootstrapValidated())) return fail("BOOTSTRAP_INVALID", "BLE scan was requested before bootstrap validation")
+        val session = EncounterSessionManager.current() ?: return fail("encounter_inactive")
+        val generation = transportGeneration
         val token = EncounterSessionManager.token() ?: return fail("session_token_missing")
-        EncounterDiagnostics.success("BLE_SCAN_STARTED", "[Receiver] BLE scan started")
-        scanner = UniverseBleScanner(context, { device ->
+        val nextScanner = UniverseBleScanner(context, { device ->
+            if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseBleScanner
+            updateNativeState(nativeState.copy(bleScan = false), "BLE advertisement found")
             EncounterDiagnostics.success("BLE_ADVERTISEMENT_FOUND", "[Receiver] BLE advertisement found")
             EncounterDiagnostics.pending("BLE_GATT_CONNECTING", "[Receiver] GATT connecting")
-            gattClient = UniverseGattClient(context, {
+            if (!updateNativeState(nativeState.copy(gattClient = true), "GATT client connecting")) return@UniverseBleScanner
+            val client = UniverseGattClient(context, {
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseGattClient
                 EncounterSessionManager.markBleConnected()
                 gattClient?.send(EncounterSessionManager.receiverHello().toString().toByteArray(StandardCharsets.UTF_8))
-            }, { handleIncoming(it, false) }, { code -> fail(code) }, { stage ->
+            }, { if (isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) handleIncoming(it, false) }, { code -> if (isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) fail(code) }, { stage ->
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) return@UniverseGattClient
                 when (stage) {
                     "connected" -> EncounterDiagnostics.success("BLE_GATT_CONNECTED", "[Receiver] GATT connected")
                     "services" -> EncounterDiagnostics.success("BLE_SERVICES_DISCOVERED", "[Receiver] GATT services discovered")
                     "notifications" -> EncounterDiagnostics.success("BLE_NOTIFICATIONS_READY", "[Receiver] GATT notifications ready")
                 }
-            }).also { it.connect(device) }
-        }, { code -> fail(code) }).also { it.start(token) }
+            })
+            gattClient = client
+            client.connect(device)
+        }, { code -> if (isActiveTransport(generation, session.sessionId, EncounterRole.RECEIVER)) fail(code) })
+        scanner = nextScanner
+        if (nextScanner.start(token) && updateNativeState(nativeState.copy(bleScan = true), "BLE scan started")) {
+            EncounterDiagnostics.success("BLE_SCAN_STARTED", "[Receiver] BLE scan started")
+        }
     }
 
     private fun handleIncoming(bytes: ByteArray, initiatorSide: Boolean) {
@@ -274,20 +326,69 @@ class UniverseEncounterPlugin : Plugin() {
     private fun permissionsGranted(initiator: Boolean): Boolean = missingPermissions(initiator).isEmpty()
 
     private fun scheduleTimeout(sessionId: String, expiresAt: Long) {
-        handler.postDelayed({ if (EncounterSessionManager.current()?.sessionId == sessionId) { fail("session_expired"); closeTransports() } }, maxOf(0, expiresAt - System.currentTimeMillis()))
+        handler.postDelayed({ if (EncounterSessionManager.current()?.sessionId == sessionId) fail("session_expired") }, maxOf(0, expiresAt - System.currentTimeMillis()))
     }
 
     private fun beginInitiator(options: JSONObject, call: PluginCall) {
+        closeTransports()
         EncounterSessionManager.setLocalUniverseId(options.getString("initiatorUniverseId"))
         val session = EncounterSessionManager.startInitiator(options)
+        val generation = transportGeneration
+        check(EncounterRoleRouting.startPlan(EncounterRole.INITIATOR).readerModeEnableCount == 0)
+        nativeState = EncounterNativeTransportState(hceSession = true)
+        EncounterDiagnostics.updateNativeState(nativeState)
         EncounterDiagnostics.success("HCE_SERVICE_READY", "[Initiator] HCE service ready for active session")
-        startGattServer {
-            advertiser = UniverseBleAdvertiser(context) { code -> fail(code) }.also { it.start(EncounterSessionManager.token()!!) }
+        EncounterDiagnostics.success("HCE_READY", "[Initiator] HCE ready for active session")
+        var resolved = false
+        val startFailure: (String) -> Unit = { code ->
+            if (!resolved) { resolved = true; call.reject(EncounterErrorCodes.normalize(code)) }
+            fail(code)
         }
         scheduleTimeout(session.sessionId, session.expiresAt)
-        call.resolve(JSObject(session.asJson().toString()))
+        startGattServer(generation, session.sessionId, {
+            val nextAdvertiser = UniverseBleAdvertiser(context, {
+                if (!isActiveTransport(generation, session.sessionId, EncounterRole.INITIATOR)) return@UniverseBleAdvertiser
+                if (!updateNativeState(nativeState.copy(bleAdvertise = true), "BLE advertiser ready")) return@UniverseBleAdvertiser
+                EncounterDiagnostics.success("BLE_ADVERTISER_READY", "[Initiator] BLE advertiser ready")
+                if (!resolved && EncounterRoleRouting.ready(EncounterRole.INITIATOR, nativeState)) {
+                    resolved = true
+                    EncounterDiagnostics.success("ROLE_READY", "[Initiator] HCE, advertiser and GATT server ready")
+                    call.resolve(JSObject(session.asJson().toString()))
+                }
+            }, { code -> if (isActiveTransport(generation, session.sessionId, EncounterRole.INITIATOR)) startFailure(code) })
+            advertiser = nextAdvertiser
+            nextAdvertiser.start(EncounterSessionManager.token()!!)
+        }, startFailure)
     }
 
     private fun fail(code: String, message: String? = null) { val normalized = EncounterErrorCodes.normalize(code); EncounterDiagnostics.fail(normalized, message); EncounterSessionManager.fail(normalized); closeTransports() }
-    private fun closeTransports() { nfcReader?.stop(); nfcReader = null; scanner?.stop(); scanner = null; advertiser?.stop(); advertiser = null; gattClient?.close(); gattClient = null; gattServer?.close(); gattServer = null }
+    private fun failRoleInvariant(message: String) = fail("ROLE_INVARIANT_VIOLATION", message)
+    private fun requireRole(expected: EncounterRole, operation: String): Boolean {
+        val actual = EncounterSessionManager.current()?.role
+        if (actual == expected) return true
+        failRoleInvariant("$operation requires $expected but active role is ${actual ?: "NONE"}")
+        return false
+    }
+    private fun updateNativeState(next: EncounterNativeTransportState, operation: String): Boolean {
+        nativeState = next
+        EncounterDiagnostics.updateNativeState(next)
+        val role = EncounterSessionManager.current()?.role ?: return true
+        val violation = EncounterRoleRouting.violation(role, next) ?: return true
+        failRoleInvariant("$operation violated $role: $violation")
+        return false
+    }
+    private fun isActiveTransport(generation: Long, sessionId: String, role: EncounterRole): Boolean {
+        val session = EncounterSessionManager.current()
+        return generation == transportGeneration && session?.sessionId == sessionId && session.role == role
+    }
+    private fun closeTransports() {
+        transportGeneration += 1
+        nfcReader?.stop(); nfcReader = null
+        scanner?.stop(); scanner = null
+        advertiser?.stop(); advertiser = null
+        gattClient?.close(); gattClient = null
+        gattServer?.close(); gattServer = null
+        nativeState = EncounterNativeTransportState()
+        EncounterDiagnostics.updateNativeState(nativeState)
+    }
 }
