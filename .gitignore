@@ -1,0 +1,64 @@
+# JavaScript / Vite
+node_modules/
+dist/
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
+public-preview-frame.html
+
+# Private content and user archives
+private/
+src/content/private.ts
+src/assets/memories/*
+!src/assets/memories/.gitkeep
+*.myuniverse
+
+# Android binaries, signing, local SDK, and generated output
+*.apk
+*.aab
+*.apks
+*.aar
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+android/release/
+android/.gradle/
+android/app/build/
+android/build/
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+
+# Local release artifacts and recordings
+outputs/
+artifacts/
+work/
+
+# Test and diagnostics output
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# Internal development reports retained locally, not in the first public release
+docs/internal/
+docs/STAGE_*_COMPLETION.md
+docs/STAGE_*_WORLDIFICATION.md
+docs/STAGE_*_WORLD_INTERACTION_LOOP.md
+docs/STAGE_*_UX_CLARIFICATION.md
+LEGACY_COMPLETION_MIGRATION.md
+PLANET_SPHERICAL_RENDERING.md
+RELEASE.md
+WORLD_PHILOSOPHY.md
+!docs/WORLD_PHILOSOPHY.md
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

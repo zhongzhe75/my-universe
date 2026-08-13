@@ -1,0 +1,153 @@
+import type { UniverseSnapshot } from '../models/universe'
+import { DEFAULT_PLANET_APPEARANCE } from '../calibration/planetAppearance'
+import { identityService } from '../identity/IdentityService'
+
+/** Schema V1-V11 compatibility baseline. New universes do not write it. */
+export const LEGACY_DEFAULT_UNIVERSE_COMPLETION = 0.8
+
+export function createInitialSnapshot(now: Date, installationId = identityService.createInstallationId()): UniverseSnapshot {
+  const timestamp = now.toISOString()
+
+  return {
+    schemaVersion: 13,
+    owner: null,
+    profile: {
+      id: 'unassigned',
+      traits: {},
+      preferences: {},
+      externalObservations: [],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    universe: {
+      planetState: {
+        planetId: 'unassigned',
+        designation: 'Planet --.--',
+        zodiacId: null,
+        mood: 'quiet',
+        rotationOffset: 0,
+        lightLevel: 0.42,
+        appearance: { ...DEFAULT_PLANET_APPEARANCE },
+      },
+      skyState: { density: 0.64, aurora: 0.12, meteorActivity: 0 },
+      unlockedLocations: [],
+      discoveredStars: [],
+      stardust: 0,
+      lastUpdatedAt: timestamp,
+    },
+    calibration: {
+      status: 'not_started',
+      currentNodeIndex: 0,
+      answers: [],
+      axisResults: [],
+      resultVersion: 1,
+    },
+    dailyObservations: [],
+    celestialEvents: [],
+    collections: { artifacts: [], giftTokens: [] },
+    milestones: { achieved: [], pending: [] },
+    signatures: [],
+    resonanceComparisons: [],
+    starWishState: { wishes: [] },
+    planetPersonalization: {
+      status: 'not_initialized',
+      surfaceMotifs: [],
+      version: 1,
+    },
+    stardustShaping: {
+      allocations: [],
+      microSatellites: [],
+      version: 1,
+    },
+    universeMoments: [],
+    universeEchoes: [],
+    hiddenSignals: [],
+    temporalLayer: {
+      enabled: true,
+      echoDensityLevel: 0,
+      temporalGlowSeed: '',
+      glyphs: [],
+      version: 1,
+    },
+    echoScheduler: {
+      activeEchoIds: [],
+      maxVisibleEchoes: 3,
+      version: 1,
+    },
+    resonanceEvents: [],
+    resonanceTraces: [],
+    resonanceEngine: {
+      status: 'not_initialized',
+      version: 1,
+    },
+    futureBeacons: [],
+    futureLayer: {
+      status: 'not_initialized',
+      beaconIds: [],
+      version: 1,
+    },
+    universeCoreSnapshots: [],
+    universeCore: {
+      status: 'not_initialized',
+      version: 1,
+    },
+    unknownCoordinates: [],
+    publicProfileSettings: {
+      displayName: true,
+      birthday: true,
+      zodiac: true,
+      planet: true,
+      signature: true,
+      gender: false,
+      birthYear: false,
+    },
+    peers: [],
+    galaxy: { peerOrbitOrder: [], orbitMetadata: [], updatedAt: timestamp },
+    encounters: { protocolVersion: 1, pendingCommits: [], history: [] },
+    memoryFragments: [],
+    planetLocations: [],
+    preferences: {
+      soundEnabled: false,
+      hapticsEnabled: true,
+      reducedMotion: 'system',
+    },
+    app: {
+      installationId,
+      hasCompletedIntro: false,
+      installDate: timestamp,
+      lastOpenDate: timestamp,
+      openCount: 0,
+      developerMode: false,
+      debugDateOverride: null,
+      pendingRestoreConnection: false,
+      capabilityPreview: {},
+      planetLayerDebug: {
+        disableTraitLayer: false,
+        disablePersonalization: false,
+        disableDaily: false,
+        disableEvent: false,
+        disableTemporal: false,
+        disableResonance: false,
+        showFutureLayer: true,
+        showAnchorCoordinates: false,
+        showAllEchoCoordinates: false,
+        previewTransitions: false,
+        previewEchoDensity: null,
+        previewHistoricalGlow: false,
+        showObservationGrid: false,
+        showCurrentObservationCell: false,
+        hitTestOverlay: false,
+        previewObservationType: null,
+        worldSceneShowCandidates: false,
+        worldSceneShowScores: false,
+        worldSceneDensity: 4,
+      },
+    },
+    backup: {
+      formatVersion: 1,
+      lastBackupExportAt: null,
+      lastBackupImportAt: null,
+      safetyBackupCount: 0,
+    },
+  }
+}

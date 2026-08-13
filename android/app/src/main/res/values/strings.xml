@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="universe_hce_service_description">我的宇宙相遇</string>
+    <string name="app_name">我的宇宙</string>
+    <string name="title_activity_main">我的宇宙</string>
+    <string name="package_name">com.myuniverse.app</string>
+    <string name="custom_url_scheme">com.myuniverse.app</string>
+</resources>
