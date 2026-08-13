@@ -927,6 +927,15 @@ export interface EncounterPeerHint {
   zodiacId?: ZodiacId
   planetDesignation?: string
 }
+/** Runtime-only identity received from the remote transport. Never build this from the local OwnerProfile. */
+export interface RemoteEncounterIdentity {
+  universeId: string
+  fingerprint: string
+  displayName?: string
+  zodiacId?: ZodiacId
+  planetDesignation?: string
+  source: 'nfc_bootstrap' | 'secure_public_profile'
+}
 export interface RelationshipProposalPreview {
   kind: RelationshipKind
   customLabel?: string
@@ -935,9 +944,9 @@ export interface EncounterBootstrap {
   protocolVersion: number
   sessionId: string
   mode: EncounterMode
+  initiatorUniverseId: string
   initiatorNonce: string
   initiatorEphemeralPublicKey: string
-  relationshipProposal?: RelationshipProposalPreview
   initiatorHint: EncounterPeerHint
   bleServiceId: string
   bleSessionToken: string

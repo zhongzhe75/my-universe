@@ -16,6 +16,7 @@ class UniverseGattClient(
     private val onConnected: () -> Unit,
     private val onMessage: (ByteArray) -> Unit,
     private val onError: (String) -> Unit,
+    private val onStage: (String) -> Unit = {},
 ) {
     private data class QueuedFrame(val bytes: ByteArray, val onComplete: (() -> Unit)?)
     private val accumulator = BleFrameAccumulator()
@@ -28,6 +29,7 @@ class UniverseGattClient(
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(value: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
+                onStage("connected")
                 try { if (!value.requestMtu(247)) value.discoverServices() } catch (_: SecurityException) { onError("nearby_permission_denied") }
             }
             else if (newState == BluetoothProfile.STATE_DISCONNECTED) onError("ble_disconnected")
@@ -41,6 +43,7 @@ class UniverseGattClient(
         override fun onServicesDiscovered(value: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) return onError("ble_service_discovery_failed")
             val service: BluetoothGattService = value.getService(UniverseBleConstants.SERVICE_UUID) ?: return onError("ble_service_missing")
+            onStage("services")
             rx = service.getCharacteristic(UniverseBleConstants.RX_UUID) ?: return onError("ble_rx_missing")
             val tx = service.getCharacteristic(UniverseBleConstants.TX_UUID) ?: return onError("ble_tx_missing")
             try {
@@ -56,7 +59,7 @@ class UniverseGattClient(
 
         override fun onDescriptorWrite(value: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (descriptor.uuid != UniverseBleConstants.CCCD_UUID) return
-            if (status == BluetoothGatt.GATT_SUCCESS) onConnected() else onError("ble_cccd_write_failed")
+            if (status == BluetoothGatt.GATT_SUCCESS) { onStage("notifications"); onConnected() } else onError("ble_cccd_write_failed")
         }
 
         @Deprecated("Deprecated in Android 13")

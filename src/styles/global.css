@@ -1738,6 +1738,13 @@ button.planet-temporal-mark { width: 34px; height: 34px; padding: 0; border: 0; 
   .resonance-planet-frame { height: 42vh; }.beacon-historical-planet { height: 36vh; }
 }
 
+.encounter-diagnostics { margin: 12px 0; padding: 12px; border: 1px solid rgba(155, 195, 224, .12); background: rgba(7, 18, 28, .35); }
+.encounter-diagnostics dl { margin: 0; }
+.encounter-diagnostics dl div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid rgba(155, 195, 224, .07); font: 7px ui-monospace, Consolas, monospace; }
+.encounter-diagnostics dd { margin: 0; color: rgba(184, 205, 222, .42); }.encounter-diagnostics dd[data-status="success"] { color: rgba(161, 224, 194, .72); }
+.encounter-aid-selfcheck, .encounter-last-error { display: grid; gap: 5px; margin-top: 12px; font: 6px ui-monospace, Consolas, monospace; color: rgba(180, 207, 228, .5); }
+.encounter-aid-selfcheck strong { color: rgba(161, 224, 194, .72); }.encounter-last-error code { color: rgba(232, 175, 179, .68); }
+
 /* Schema V12 · Core and unknown coordinates stay geometric, private and deliberately restrained. */
 .planet-core-signal { position: absolute; z-index: 10; left: 50%; top: 50%; display: grid; justify-items: center; gap: 6px; width: 190px; padding: 25px; border: 0; background: transparent; color: rgba(193, 218, 236, .56); transform: translate(-50%, -50%); text-align: center; }.planet-core-signal > i { width: 34px; height: 34px; margin-bottom: 4px; border: 1px solid rgba(181, 211, 233, .18); border-radius: 50%; box-shadow: inset 0 0 10px rgba(116, 175, 214, .12); animation: planetCoreSignal 3.8s ease-in-out infinite; }.planet-core-signal > span { font-size: 8px; letter-spacing: .1em; }.planet-core-signal > small { font-size: 6px; letter-spacing: .12em; color: rgba(160, 191, 216, .34); }
 @keyframes planetCoreSignal { 50% { transform: scale(.78); opacity: .35; box-shadow: inset 0 0 17px rgba(116, 175, 214, .25); } }

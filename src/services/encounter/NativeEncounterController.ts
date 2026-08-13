@@ -2,21 +2,26 @@ import { publicProfileService } from '../../core/identity/PublicProfileService'
 import { identityService } from '../../core/identity/IdentityService'
 import type {
   EncounterPeerHint, EncounterSession, PendingEncounterCommit, PublicUniverseProfile,
-  RelationshipProposalPreview, RelationshipState,
+  RelationshipProposalPreview, RelationshipState, RemoteEncounterIdentity,
 } from '../../core/models/universe'
 import type { EncounterCapabilities } from '../../core/proximity/ProximityTransport'
 import { universeRepository } from '../../core/repository'
 import { relationshipProof, secureRandomToken } from '../../core/proximity/encounterCrypto'
 import { universeEncounterNative } from './UniverseEncounterNative'
+import {
+  canShowEncounterProposal, diagnosticSucceeded, remoteEncounterIdentityFromTransport,
+  type EncounterDiagnostics,
+} from '../../core/proximity/EncounterDiagnostics'
 
 type EncounterRole = 'initiator' | 'receiver'
-type ControllerPhase = 'idle' | 'checking' | 'ready' | 'waiting' | 'proposal' | 'connecting' | 'transferring' | 'complete' | 'declined' | 'error'
+type ControllerPhase = 'idle' | 'checking' | 'ready' | 'preparing_nfc' | 'waiting' | 'confirming_remote' | 'proposal' | 'connecting' | 'transferring' | 'complete' | 'declined' | 'error'
 export interface EncounterControllerState {
   phase: ControllerPhase
   capabilities?: EncounterCapabilities
   session?: EncounterSession
   proposal?: RelationshipProposalPreview
-  peerHint?: EncounterPeerHint
+  remoteIdentity?: RemoteEncounterIdentity
+  diagnostics?: EncounterDiagnostics
   transferProgress: number
   resultMessage?: string
   errorCode?: string
@@ -39,6 +44,9 @@ class NativeEncounterController {
   private commitId?: string
   private sentReady = false
   private initiatedCommit = false
+  private bootstrapValidated = false
+  private secureChannelEstablished = false
+  private proposalReceived = false
 
   snapshot = (): EncounterControllerState => this.value
   subscribe = (listener: Listener): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
@@ -56,6 +64,7 @@ class NativeEncounterController {
       universeEncounterNative.addListener('relationshipDeclined', () => this.patch({ phase: 'declined', resultMessage: '对方没有接受这条轨道。' })),
       universeEncounterNative.addListener('syncCompleted', () => this.patch({ phase: 'complete', resultMessage: '轨道状态稳定。', transferProgress: 1 })),
       universeEncounterNative.addListener('encounterError', (event) => this.fail(isRecord(event) && typeof event.code === 'string' ? event.code : 'encounter_failed')),
+      universeEncounterNative.addListener('encounterDiagnosticsChanged', (event) => this.onDiagnostics(event)),
     ])
   }
 
@@ -77,9 +86,9 @@ class NativeEncounterController {
     const hint: EncounterPeerHint = { universeFingerprint: identityService.fingerprintFor(owner.universeId), ...(snapshot.publicProfileSettings.displayName ? { displayName: owner.displayName } : {}), ...(owner.zodiacId ? { zodiacId: owner.zodiacId } : {}), ...(snapshot.publicProfileSettings.planet ? { planetDesignation: snapshot.universe.planetState.designation } : {}) }
     const mode = peerUniverseId ? 'relationship_update' : 'new_relationship'
     const session = peerUniverseId
-      ? await universeEncounterNative.updateRelationship(peerUniverseId, relationship as unknown as Record<string, unknown>, hint as unknown as Record<string, unknown>)
-      : await universeEncounterNative.startInitiator({ mode, relationship, peerUniverseId, peerHint: hint })
-    this.patch({ session, phase: 'waiting', proposal: relationship, peerHint: hint, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
+      ? await universeEncounterNative.updateRelationship(peerUniverseId, relationship as unknown as Record<string, unknown>, hint as unknown as Record<string, unknown>, owner.universeId)
+      : await universeEncounterNative.startInitiator({ mode, relationship, peerUniverseId, peerHint: hint, initiatorUniverseId: owner.universeId })
+    this.patch({ session, phase: 'waiting', proposal: relationship, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
   }
 
   async startSync(peerUniverseId: string): Promise<void> {
@@ -88,15 +97,19 @@ class NativeEncounterController {
     if ((!peer?.authentication || peer.authState !== 'verified') && !pending?.authentication) throw new Error('relationship_not_verified')
     this.localProfile = await publicProfileService.generate(snapshot, new Date().toISOString())
     const hint: EncounterPeerHint = { universeFingerprint: identityService.fingerprintFor(owner.universeId), ...(snapshot.publicProfileSettings.displayName ? { displayName: owner.displayName } : {}), ...(owner.zodiacId ? { zodiacId: owner.zodiacId } : {}), planetDesignation: snapshot.universe.planetState.designation }
-    const session = await universeEncounterNative.startInitiator({ mode: 'existing_peer_sync', peerUniverseId, peerHint: hint })
-    this.patch({ session, phase: 'waiting', peerHint: hint, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
+    const session = await universeEncounterNative.startInitiator({ mode: 'existing_peer_sync', peerUniverseId, peerHint: hint, initiatorUniverseId: owner.universeId })
+    this.patch({ session, phase: 'waiting', remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
   }
 
   async startReceiver(): Promise<void> {
     await this.initialize(); this.resetRuntime(); this.role = 'receiver'
-    this.localProfile = await publicProfileService.generate(universeRepository.getSnapshot(), new Date().toISOString())
-    const session = await universeEncounterNative.startReceiver()
-    this.patch({ session, phase: 'waiting', transferProgress: 0, errorCode: undefined, resultMessage: undefined })
+    const snapshot = universeRepository.getSnapshot()
+    this.localProfile = await publicProfileService.generate(snapshot, new Date().toISOString())
+    this.patch({ phase: 'preparing_nfc', session: undefined, remoteIdentity: undefined, transferProgress: 0, errorCode: undefined, resultMessage: undefined })
+    const session = await universeEncounterNative.startReceiver(snapshot.owner!.universeId)
+    const diagnostics = await universeEncounterNative.diagnostics()
+    if (!diagnosticSucceeded(diagnostics, 'NFC_READER_ENABLED')) return this.fail('READER_MODE_ENABLE_FAILED')
+    this.patch({ session, diagnostics, phase: 'waiting' })
   }
 
   async respond(accept: boolean): Promise<void> {
@@ -106,24 +119,28 @@ class NativeEncounterController {
     if (this.localProfile) await universeEncounterNative.sendSecureMessage('PUBLIC_PROFILE', { profile: this.localProfile as unknown as Record<string, unknown> })
   }
 
-  async cancel(): Promise<void> { await universeEncounterNative.cancel(); this.resetRuntime(); this.patch({ phase: 'idle', session: undefined, proposal: undefined, peerHint: undefined, transferProgress: 0 }) }
+  async cancel(): Promise<void> { await universeEncounterNative.cancel(); this.resetRuntime(); this.patch({ phase: 'idle', session: undefined, proposal: undefined, remoteIdentity: undefined, transferProgress: 0 }) }
   async openSettings(kind: 'nfc' | 'bluetooth'): Promise<void> { await universeEncounterNative.openSystemSettings(kind) }
 
   private async onSecure(event: unknown): Promise<void> {
     const session = isRecord(event) ? event as unknown as EncounterSession : this.value.session
+    this.secureChannelEstablished = true
     this.patch({ session, phase: 'connecting' })
+    this.maybeShowProposal()
     if ((session?.mode === 'existing_peer_sync' || session?.mode === 'relationship_update') && this.role === 'initiator') await this.sendSyncHello(false)
   }
 
   private onPeerDetected(event: unknown): void {
     if (!isRecord(event)) return
-    const hint = isRecord(event.peerHint) ? event.peerHint as unknown as EncounterPeerHint : undefined
+    const remoteIdentity = remoteEncounterIdentityFromTransport(event.remoteIdentity, 'nfc_bootstrap')
     const session = isRecord(event.session) ? event.session as unknown as EncounterSession : this.value.session
-    if (session?.mode === 'relationship_update' && isRecord(session.relationshipProposal)) this.relationship = session.relationshipProposal as unknown as RelationshipProposalPreview
-    this.patch({ peerHint: hint, session, phase: 'connecting' })
-    if (hint?.universeFingerprint) {
-      const peer = universeRepository.getSnapshot().peers.find((item) => item.remoteProfile.universeFingerprint === hint.universeFingerprint)
-      const pending = universeRepository.getSnapshot().encounters.pendingCommits.find((item) => item.remoteProfile.universeFingerprint === hint.universeFingerprint)
+    if (!remoteIdentity) return this.fail('REMOTE_IDENTITY_MISSING')
+    const localUniverseId = universeRepository.getSnapshot().owner?.universeId
+    if (remoteIdentity.universeId === localUniverseId) return this.fail('SAME_UNIVERSE')
+    this.patch({ remoteIdentity, session, phase: 'confirming_remote' })
+    if (remoteIdentity.fingerprint) {
+      const peer = universeRepository.getSnapshot().peers.find((item) => item.remoteProfile.universeFingerprint === remoteIdentity.fingerprint)
+      const pending = universeRepository.getSnapshot().encounters.pendingCommits.find((item) => item.remoteProfile.universeFingerprint === remoteIdentity.fingerprint)
       if (peer) this.targetPeerId = peer.peerUniverseId
       else if (pending) this.targetPeerId = pending.peerUniverseId
     }
@@ -132,7 +149,9 @@ class NativeEncounterController {
   private onProposal(event: unknown): void {
     if (!isRecord(event) || !isRecord(event.proposal)) return
     this.relationship = event.proposal as unknown as RelationshipProposalPreview
-    this.patch({ proposal: this.relationship, peerHint: isRecord(event.peerHint) ? event.peerHint as unknown as EncounterPeerHint : this.value.peerHint, phase: 'proposal' })
+    this.proposalReceived = true
+    this.patch({ proposal: this.relationship })
+    this.maybeShowProposal()
   }
 
   private async onAccepted(): Promise<void> {
@@ -168,7 +187,7 @@ class NativeEncounterController {
         }
         break
       case 'PUBLIC_PROFILE':
-        if (isRecord(payload.profile)) { this.remoteProfile = payload.profile as unknown as PublicUniverseProfile; this.patch({ transferProgress: .62 }); if (this.value.session?.mode === 'existing_peer_sync') await this.applySync(); else await this.maybeStageCommit() }
+        if (isRecord(payload.profile)) { this.remoteProfile = payload.profile as unknown as PublicUniverseProfile; const identity = remoteEncounterIdentityFromTransport({ ...payload.profile, fingerprint: payload.profile.universeFingerprint }, 'secure_public_profile'); if (!identity) return this.fail('REMOTE_IDENTITY_MISSING'); if (identity.universeId === universeRepository.getSnapshot().owner?.universeId) return this.fail('SAME_UNIVERSE'); if (this.value.remoteIdentity && this.value.remoteIdentity.universeId !== identity.universeId) return this.fail('identity_mismatch'); this.patch({ remoteIdentity: identity, transferProgress: .62 }); if (this.value.session?.mode === 'existing_peer_sync') await this.applySync(); else await this.maybeStageCommit() }
         break
       case 'SYNC_HELLO': await this.handleSyncHello(payload); break
       case 'SYNC_PROFILE':
@@ -248,7 +267,7 @@ class NativeEncounterController {
       universeRepository.finalizeEncounterCommit(pending.commitId)
     }
     if (this.value.session?.mode === 'relationship_update') {
-      if (this.role === 'receiver' && this.relationship) this.patch({ phase: 'proposal', proposal: this.relationship, peerHint: this.value.peerHint })
+      if (this.role === 'receiver' && this.relationship) this.maybeShowProposal()
       return
     }
     const remoteReceived = typeof payload.lastReceivedRevision === 'number' ? payload.lastReceivedRevision : -1
@@ -265,19 +284,36 @@ class NativeEncounterController {
     this.patch({ phase: 'complete', transferProgress: 1, resultMessage: result === 'updated' ? '轨道资料已更新。' : '轨道状态稳定。' })
   }
 
-  private fail(errorCode: string): void { this.patch({ phase: 'error', errorCode, resultMessage: encounterErrorText(errorCode) }) }
-  private resetRuntime(): void { this.remoteProfile = undefined; this.relationshipId = undefined; this.relationshipSecret = undefined; this.commitId = undefined; this.sentReady = false; this.initiatedCommit = false; this.relationship = undefined; this.targetPeerId = undefined }
+  private onDiagnostics(event: unknown): void {
+    if (!isRecord(event) || !Array.isArray(event.steps)) return
+    const diagnostics = event as unknown as EncounterDiagnostics
+    this.bootstrapValidated = diagnosticSucceeded(diagnostics, 'BOOTSTRAP_VALIDATED')
+    this.secureChannelEstablished = diagnosticSucceeded(diagnostics, 'SECURE_CHANNEL_ESTABLISHED')
+    const readerEnabled = diagnosticSucceeded(diagnostics, 'NFC_READER_ENABLED')
+    const lifecyclePhase = this.role === 'receiver' && this.value.phase === 'waiting' && !readerEnabled
+      ? 'preparing_nfc'
+      : this.role === 'receiver' && this.value.phase === 'preparing_nfc' && readerEnabled
+        ? 'waiting'
+        : undefined
+    this.patch({ diagnostics, ...(lifecyclePhase ? { phase: lifecyclePhase } : {}) })
+  }
+  private maybeShowProposal(): void {
+    if (canShowEncounterProposal({ bootstrapValidated: this.bootstrapValidated, remoteHintReceived: Boolean(this.value.remoteIdentity), secureChannelEstablished: this.secureChannelEstablished, proposalReceived: this.proposalReceived, remoteIdentity: this.value.remoteIdentity })) this.patch({ phase: 'proposal' })
+  }
+  private fail(errorCode: string): void { const normalized = errorCode.toUpperCase(); this.patch({ phase: 'error', errorCode: normalized, resultMessage: encounterErrorText(normalized) }) }
+  private resetRuntime(): void { this.remoteProfile = undefined; this.relationshipId = undefined; this.relationshipSecret = undefined; this.commitId = undefined; this.sentReady = false; this.initiatedCommit = false; this.relationship = undefined; this.targetPeerId = undefined; this.bootstrapValidated = false; this.secureChannelEstablished = false; this.proposalReceived = false; this.value = { ...this.value, proposal: undefined, remoteIdentity: undefined } }
   private patch(next: Partial<EncounterControllerState>): void { this.value = { ...this.value, ...next }; this.listeners.forEach((listener) => listener()) }
 }
 
 export function encounterErrorText(code: string): string {
-  if (code.includes('nfc')) return 'NFC 连接没有完成，请让两台设备重新靠近。'
-  if (code.includes('bluetooth') || code.includes('ble')) return '未能建立附近传输，请确认蓝牙已开启。'
-  if (code.includes('permission')) return '附近设备权限未开启，因此暂时无法使用碰一碰。'
-  if (code === 'same_universe') return '检测到同一宇宙的另一安装实例。'
-  if (code.includes('version')) return '两个宇宙的通讯版本暂时不兼容。'
-  if (code.includes('authentication') || code.includes('relationship')) return '原有轨道无法确认，本次同步已停止。'
-  if (code.includes('expired')) return '本次相遇已结束。'
+  const normalized = code.toLowerCase()
+  if (normalized.includes('nfc') || normalized.includes('isodep') || normalized.includes('aid') || normalized.includes('bootstrap')) return 'NFC 连接没有完成，请让两台设备重新靠近。'
+  if (normalized.includes('bluetooth') || normalized.includes('ble') || normalized.includes('gatt')) return '未能建立附近传输，请确认蓝牙已开启。'
+  if (normalized.includes('permission')) return '附近设备权限未开启，因此暂时无法使用碰一碰。'
+  if (code === 'SAME_UNIVERSE') return '检测到同一宇宙的另一安装实例。'
+  if (normalized.includes('version')) return '两个宇宙的通讯版本暂时不兼容。'
+  if (normalized.includes('authentication') || normalized.includes('relationship')) return '原有轨道无法确认，本次同步已停止。'
+  if (normalized.includes('expired') || normalized.includes('timeout')) return '本次相遇已结束。'
   return '本次相遇未能完成，当前宇宙数据没有改变。'
 }
 

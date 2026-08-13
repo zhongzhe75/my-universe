@@ -62,7 +62,7 @@ function GalaxyOverview({ snapshot, onEncounter, onPeer }: { snapshot: UniverseS
   )
 }
 
-function EncounterPanel({ snapshot, state, targetPeerId }: { snapshot: UniverseSnapshot; state: ReturnType<typeof nativeEncounterController.snapshot>; targetPeerId?: string }) {
+export function EncounterPanel({ snapshot, state, targetPeerId }: { snapshot: UniverseSnapshot; state: ReturnType<typeof nativeEncounterController.snapshot>; targetPeerId?: string }) {
   const target = snapshot.peers.find((peer) => peer.peerUniverseId === targetPeerId)
   const pending = snapshot.encounters.pendingCommits.find((commit) => commit.peerUniverseId === targetPeerId)
   const [role, setRole] = useState<'choose' | 'initiator' | 'receiver'>(target || pending ? 'initiator' : 'choose')
@@ -78,8 +78,9 @@ function EncounterPanel({ snapshot, state, targetPeerId }: { snapshot: UniverseS
     && (role !== 'initiator' || (capabilities.hceSupported && capabilities.bleAdvertisingSupported))
   const start = async () => { setStarting(true); try { if (pending) await nativeEncounterController.startSync(pending.peerUniverseId); else if (role === 'initiator') await nativeEncounterController.startInitiator(relationship, targetPeerId); else await nativeEncounterController.startReceiver() } finally { setStarting(false) } }
 
-  if (state.phase === 'proposal' && state.proposal) return <div className="encounter-request"><div className="encounter-detected"><i /><span>检测到另一个宇宙</span></div><h3>{state.peerHint?.displayName || state.peerHint?.universeFingerprint}</h3><dl>{state.peerHint?.zodiacId && <div><dt>星座</dt><dd>{zodiacService.get(state.peerHint.zodiacId).nameZh} {zodiacService.get(state.peerHint.zodiacId).symbol}</dd></div>}{state.peerHint?.planetDesignation && <div><dt>Planet</dt><dd>{state.peerHint.planetDesignation}</dd></div>}<div><dt>Universe Fingerprint</dt><dd>{state.peerHint?.universeFingerprint}</dd></div></dl><p>对方请求与你建立：</p><strong>{proposalLabel(state.proposal)}</strong><div className="encounter-response"><button type="button" onClick={() => void nativeEncounterController.respond(false)}>拒绝</button><button type="button" onClick={() => void nativeEncounterController.respond(true)}>同意</button></div></div>
-  if (['waiting', 'connecting', 'transferring', 'complete', 'declined', 'error'].includes(state.phase)) return <EncounterStatus state={state} />
+  if (state.phase === 'proposal' && state.proposal && state.remoteIdentity) return <div className="encounter-request"><div className="encounter-detected"><i /><span>检测到另一个宇宙</span></div><h3>{state.remoteIdentity.displayName || state.remoteIdentity.fingerprint}</h3><dl>{state.remoteIdentity.zodiacId && <div><dt>星座</dt><dd>{zodiacService.get(state.remoteIdentity.zodiacId).nameZh} {zodiacService.get(state.remoteIdentity.zodiacId).symbol}</dd></div>}{state.remoteIdentity.planetDesignation && <div><dt>Planet</dt><dd>{state.remoteIdentity.planetDesignation}</dd></div>}<div><dt>Universe Fingerprint</dt><dd>{state.remoteIdentity.fingerprint}</dd></div></dl><p>对方请求与你建立：</p><strong>{proposalLabel(state.proposal)}</strong><div className="encounter-response"><button type="button" onClick={() => void nativeEncounterController.respond(false)}>拒绝</button><button type="button" onClick={() => void nativeEncounterController.respond(true)}>同意</button></div></div>
+  if (state.phase === 'proposal') return <div className="encounter-status encounter-status--confirming_remote"><div className="encounter-orbits"><i /><i /><span /></div><small>ENCOUNTER SESSION</small><h3>正在确认另一个宇宙</h3><p>尚未收到经过 Native 链路确认的远端身份。</p></div>
+  if (['preparing_nfc', 'waiting', 'confirming_remote', 'connecting', 'transferring', 'complete', 'declined', 'error'].includes(state.phase)) return <EncounterStatus state={state} />
 
   return (
     <div className="encounter-panel">
@@ -101,8 +102,9 @@ function EncounterPanel({ snapshot, state, targetPeerId }: { snapshot: UniverseS
 function CapabilityNotice({ text, action, onAction }: { text: string; action?: string; onAction?: () => void }) { return <div className="capability-notice"><p>{text}</p>{action && <button type="button" onClick={onAction}>{action}</button>}</div> }
 
 function EncounterStatus({ state }: { state: ReturnType<typeof nativeEncounterController.snapshot> }) {
-  const copy = state.phase === 'waiting' ? '请让对方打开对应的相遇状态，再将两台手机靠近。' : state.phase === 'connecting' ? '正在确认临时轨道……' : state.phase === 'transferring' ? '正在交换公开宇宙观测……' : state.resultMessage
-  return <div className={`encounter-status encounter-status--${state.phase}`}><div className="encounter-orbits"><i /><i /><span /></div><small>{state.phase === 'complete' ? 'ORBIT STABLE' : 'ENCOUNTER SESSION'}</small><h3>{state.phase === 'complete' ? '轨道稳定' : state.phase === 'error' ? '相遇中止' : state.phase === 'declined' ? '轨道未建立' : '相遇请求已准备'}</h3><p>{copy}</p>{state.phase === 'transferring' && <div className="encounter-progress"><i style={{ width: `${Math.round(state.transferProgress * 100)}%` }} /></div>}{['complete', 'declined', 'error'].includes(state.phase) && <button type="button" onClick={() => void nativeEncounterController.cancel()}>返回我的星系</button>}</div>
+  const copy = state.phase === 'preparing_nfc' ? '正在准备 NFC……' : state.phase === 'waiting' ? (state.session?.role === 'receiver' ? 'NFC Reader 已准备。等待另一个宇宙靠近。' : 'NFC/HCE 已准备。请等待接收方也明确 Ready 后再靠近。') : state.phase === 'confirming_remote' ? '正在确认另一个宇宙……' : state.phase === 'connecting' ? '正在建立安全临时轨道……' : state.phase === 'transferring' ? '正在交换公开宇宙观测……' : state.resultMessage
+  const title = state.phase === 'complete' ? '轨道稳定' : state.phase === 'error' ? (state.errorCode === 'SAME_UNIVERSE' ? '同一宇宙' : '相遇中止') : state.phase === 'declined' ? '轨道未建立' : state.phase === 'preparing_nfc' ? '正在准备 NFC' : state.phase === 'confirming_remote' ? '正在确认另一个宇宙' : '相遇请求已准备'
+  return <div className={`encounter-status encounter-status--${state.phase}`}><div className="encounter-orbits"><i /><i /><span /></div><small>{state.phase === 'complete' ? 'ORBIT STABLE' : 'ENCOUNTER SESSION'}</small><h3>{title}</h3><p>{copy}</p>{state.phase === 'transferring' && <div className="encounter-progress"><i style={{ width: `${Math.round(state.transferProgress * 100)}%` }} /></div>}{['complete', 'declined', 'error'].includes(state.phase) && <button type="button" onClick={() => void nativeEncounterController.cancel()}>返回我的星系</button>}</div>
 }
 
 function PeerDetail({ peer, onSync, onUpdate, onRemoved }: { peer: PeerUniverse; onSync: () => void; onUpdate: () => void; onRemoved: () => void }) {

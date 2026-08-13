@@ -4,16 +4,19 @@ import type {
   EncounterCapabilities, EncounterNativeEventName, EncounterStartOptions, NativePluginListener, ProximityTransport,
 } from '../../core/proximity/ProximityTransport'
 import type { SecureEncounterEnvelope } from '../../core/proximity/protocol'
+import { ENCOUNTER_AID } from '../../core/proximity/protocol'
+import type { EncounterDiagnostics } from '../../core/proximity/EncounterDiagnostics'
 
 interface UniverseEncounterPluginApi {
   getCapabilities(): Promise<EncounterCapabilities>
   requestEncounterPermissions(options: { role: 'initiator' | 'receiver' }): Promise<EncounterCapabilities>
   startInitiator(options: EncounterStartOptions & { peerHint?: EncounterPeerHint }): Promise<EncounterSession>
-  startReceiver(): Promise<EncounterSession>
+  startReceiver(options: { localUniverseId: string }): Promise<EncounterSession>
   respondToProposal(options: { accept: boolean }): Promise<EncounterSession>
   cancelEncounter(): Promise<void>
   getEncounterState(): Promise<{ session?: EncounterSession }>
-  updateRelationship(options: { peerId: string; relationship: Record<string, unknown>; peerHint?: Record<string, unknown> }): Promise<EncounterSession>
+  getEncounterDiagnostics(): Promise<EncounterDiagnostics>
+  updateRelationship(options: { peerId: string; relationship: Record<string, unknown>; peerHint?: Record<string, unknown>; initiatorUniverseId: string }): Promise<EncounterSession>
   sendSecureMessage(options: { messageType: string; payload: Record<string, unknown> }): Promise<void>
   openSystemSettings(options: { kind: 'nfc' | 'bluetooth' }): Promise<void>
   addListener(eventName: EncounterNativeEventName, listener: (event: unknown) => void): Promise<PluginListenerHandle>
@@ -34,6 +37,10 @@ const unavailable: EncounterCapabilities = {
   missingInitiatorPermissions: [],
   missingReceiverPermissions: [],
 }
+const browserDiagnostics: EncounterDiagnostics = {
+  transport: 'SIMULATED', session: 'INACTIVE', steps: [],
+  aid: { configuredAid: ENCOUNTER_AID, readerAid: ENCOUNTER_AID, hceAid: ENCOUNTER_AID, match: true },
+}
 
 export class UniverseEncounterNativeTransport implements ProximityTransport {
   readonly isAndroidNative = Capacitor.getPlatform() === 'android'
@@ -44,9 +51,9 @@ export class UniverseEncounterNativeTransport implements ProximityTransport {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
     return nativePlugin.startInitiator(options)
   }
-  async startReceiver(): Promise<EncounterSession> {
+  async startReceiver(localUniverseId: string): Promise<EncounterSession> {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
-    return nativePlugin.startReceiver()
+    return nativePlugin.startReceiver({ localUniverseId })
   }
   async respondToProposal(accept: boolean): Promise<EncounterSession> {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
@@ -54,6 +61,7 @@ export class UniverseEncounterNativeTransport implements ProximityTransport {
   }
   async cancel(): Promise<void> { if (this.isAndroidNative) await nativePlugin.cancelEncounter() }
   async state(): Promise<EncounterSession | null> { return this.isAndroidNative ? (await nativePlugin.getEncounterState()).session ?? null : null }
+  async diagnostics(): Promise<EncounterDiagnostics> { return this.isAndroidNative ? nativePlugin.getEncounterDiagnostics() : browserDiagnostics }
   async sendEnvelope(envelope: SecureEncounterEnvelope): Promise<void> {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
     await nativePlugin.sendSecureMessage({ messageType: envelope.messageType, payload: envelope as unknown as Record<string, unknown> })
@@ -62,9 +70,9 @@ export class UniverseEncounterNativeTransport implements ProximityTransport {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
     await nativePlugin.sendSecureMessage({ messageType, payload })
   }
-  async updateRelationship(peerId: string, relationship: Record<string, unknown>, peerHint?: Record<string, unknown>): Promise<EncounterSession> {
+  async updateRelationship(peerId: string, relationship: Record<string, unknown>, peerHint: Record<string, unknown> | undefined, initiatorUniverseId: string): Promise<EncounterSession> {
     if (!this.isAndroidNative) throw new Error('native_transport_unavailable')
-    return nativePlugin.updateRelationship({ peerId, relationship, peerHint })
+    return nativePlugin.updateRelationship({ peerId, relationship, peerHint, initiatorUniverseId })
   }
   async openSystemSettings(kind: 'nfc' | 'bluetooth'): Promise<void> { if (this.isAndroidNative) await nativePlugin.openSystemSettings({ kind }) }
   async addListener(eventName: EncounterNativeEventName, listener: (event: unknown) => void): Promise<NativePluginListener> { return nativePlugin.addListener(eventName, listener) }

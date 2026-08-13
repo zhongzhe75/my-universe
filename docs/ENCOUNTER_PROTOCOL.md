@@ -2,7 +2,7 @@
 
 Encounter 让两台 Android 设备在没有账号、后端或互联网的情况下建立 Peer Universe。NFC 用于近距离 bootstrap，BLE/GATT 用于后续加密消息传输。
 
-本文描述 `v0.11.0-preview` 的实现状态。协议、simulation、native build 与 codec/crypto tests 已存在；物理双 Android 设备 radio validation 仍待完成。
+本文描述 `v0.11.0-preview` 的实现状态。协议、simulation、native build 与 codec/crypto tests 已存在；第一次物理 smoke test 的修复已进入第二轮双 Android 验证。
 
 ## Fixed radio identifiers
 
@@ -22,6 +22,10 @@ Initiator 生成临时 ECDH key pair、nonce、session ID、短时 BLE session t
 - 必需字段；
 - BLE Service UUID；
 - session expiry。
+
+Receiver Mode 使用 `FLAG_READER_NFC_A | FLAG_READER_SKIP_NDEF_CHECK`：Android HCE 的 ISO-DEP endpoint 通过 NFC-A 呈现；跳过 NDEF 检查避免系统在自定义 APDU SELECT 前执行 Tag/NDEF dispatch。Reader Mode 仅在 Activity `RESUMED` 时启用，pause 后由 Android 关闭并在仍活跃会话的 resume 时重新启用；UI 只有收到 `NFC_READER_ENABLED` 后才显示 Ready。
+
+SELECT 命令按 CLA/INS/P1/P2/Lc/AID/Le 逐字节验证，固定为 `00 A4 04 00 07 F0 4D 59 55 4E 49 56 00`。Status Word、chunk header、Protocol version、chunk bounds、必填字段、expiry 与 bootstrap SHA-256 integrity 任一失败都禁止 BLE scan。
 
 NFC payload 不包含完整 Owner repository、backup 或 Relationship Secret。
 
@@ -71,5 +75,4 @@ PROPOSAL → ACCEPT/DECLINE
 
 Vitest、Playwright simulation 与 Android JUnit 验证 codec、crypto、privacy、状态机、断点恢复、backup 后重认证和 profile refresh。普通 GitHub runner 不运行 NFC/BLE radio，也不启动 Android Emulator。
 
-仍需在两台真实 Android 设备上完成 HCE/Reader、advertise/scan、GATT、权限、后台/前台切换与多机型 smoke test，之后才能声称 physical Encounter 已验证。
-
+第二轮仍需在两台真实 Android 设备上验证 HCE/Reader、advertise/scan、GATT、权限、后台/前台切换与多机型行为，之后才能声称 physical Encounter 已验证。

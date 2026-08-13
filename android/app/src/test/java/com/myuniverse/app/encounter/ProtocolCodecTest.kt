@@ -7,6 +7,9 @@ import com.myuniverse.app.encounter.nfc.ApduCodec
 import com.myuniverse.app.encounter.protocol.ENCOUNTER_SERVICE_UUID
 import com.myuniverse.app.encounter.protocol.EncounterCapabilityRules
 import com.myuniverse.app.encounter.protocol.EncounterSessionPolicy
+import com.myuniverse.app.encounter.protocol.EncounterTransportGate
+import com.myuniverse.app.encounter.protocol.EncounterProtocolCodec
+import com.myuniverse.app.encounter.protocol.NativeTime
 import com.myuniverse.app.encounter.protocol.MessageSequenceGuard
 import java.util.UUID
 import org.junit.Assert.assertArrayEquals
@@ -16,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class ProtocolCodecTest {
     @Test fun firstPublicPreviewRadioIdentifiersRemainStableForProtocolV1() {
@@ -32,6 +36,39 @@ class ProtocolCodecTest {
         val chunks = (0 until first.total).map { ApduCodec.decodeChunk(ApduCodec.encodeChunk(payload, it)) }
         assertArrayEquals(payload, ApduCodec.reassemble(chunks))
         assertTrue(first.total > 1)
+    }
+
+    @Test fun selectAidIsValidatedByteForByteIncludingHeaderLengthAidAndLe() {
+        val expected = byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00, 0x07) + ApduCodec.hex("F04D59554E4956") + byteArrayOf(0x00)
+        assertArrayEquals(expected, ApduCodec.selectCommand())
+        assertEquals("F04D59554E4956", ApduCodec.readerAid())
+        assertTrue(ApduCodec.isSelect(expected))
+        assertFalse(ApduCodec.isSelect(expected.clone().also { it[5] = 0x01 }))
+        assertFalse(ApduCodec.isSelect(expected.clone().also { it[4] = 0x06 }))
+        assertFalse(ApduCodec.isSelect(expected.clone().also { it[it.lastIndex] = 0x01 }))
+    }
+
+    @Test fun wrongAidGetsARejectedStatusAndCannotDecodeAsBootstrap() {
+        val error = assertThrows(com.myuniverse.app.encounter.nfc.ApduProtocolException::class.java) {
+            ApduCodec.decodeChunk(ApduCodec.STATUS_AID_NOT_FOUND)
+        }
+        assertEquals("SELECT_AID_REJECTED", error.code)
+    }
+
+    @Test fun bootstrapIntegrityAndExpiryAreStrictlyValidated() {
+        val value = JSONObject().apply {
+            put("protocolVersion", 1); put("sessionId", "session"); put("mode", "new_relationship")
+            put("initiatorUniverseId", "remote-universe"); put("initiatorNonce", "nonce")
+            put("initiatorEphemeralPublicKey", "public-key")
+            put("initiatorHint", JSONObject().put("universeFingerprint", "AAAA-BBBB").put("displayName", "Alice"))
+            put("bleServiceId", ENCOUNTER_SERVICE_UUID); put("bleSessionToken", "token")
+            put("expiresAt", NativeTime.format(20_000L))
+        }
+        value.put("integrity", EncounterProtocolCodec.bootstrapIntegrity(value))
+        assertEquals("remote-universe", EncounterProtocolCodec.decodeBootstrap(EncounterProtocolCodec.encodeBootstrap(value), 10_000L).getString("initiatorUniverseId"))
+        val changed = JSONObject(value.toString()).put("initiatorUniverseId", "tampered")
+        assertThrows(IllegalArgumentException::class.java) { EncounterProtocolCodec.decodeBootstrap(EncounterProtocolCodec.encodeBootstrap(changed), 10_000L) }
+        assertThrows(IllegalArgumentException::class.java) { EncounterProtocolCodec.decodeBootstrap(EncounterProtocolCodec.encodeBootstrap(value), 20_000L) }
     }
 
     @Test fun apduReadCommandCarriesChunkIndex() { assertEquals(513, ApduCodec.readIndex(ApduCodec.readCommand(513))) }
@@ -82,5 +119,10 @@ class ProtocolCodecTest {
         assertEquals("nearbyReceiverModern", EncounterCapabilityRules.runtimePermissionGroup(31, false))
         assertTrue(EncounterCapabilityRules.encounterUsable(true, true, true, true, true, false, false))
         assertFalse(EncounterCapabilityRules.encounterUsable(true, true, true, true, true, true, false))
+    }
+
+    @Test fun bleScanIsForbiddenUntilBootstrapValidation() {
+        assertFalse(EncounterTransportGate.mayStartBleScan(false))
+        assertTrue(EncounterTransportGate.mayStartBleScan(true))
     }
 }

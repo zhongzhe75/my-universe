@@ -24,6 +24,7 @@ import com.myuniverse.app.encounter.ble.UniverseGattClient
 import com.myuniverse.app.encounter.ble.UniverseGattServer
 import com.myuniverse.app.encounter.nfc.UniverseNfcReader
 import com.myuniverse.app.encounter.protocol.EncounterCapabilityRules
+import com.myuniverse.app.encounter.protocol.EncounterTransportGate
 import java.nio.charset.StandardCharsets
 import org.json.JSONObject
 
@@ -44,7 +45,9 @@ class UniverseEncounterPlugin : Plugin() {
     private val handler = Handler(Looper.getMainLooper())
 
     override fun load() {
+        AppContextHolder.context = context.applicationContext
         EncounterSessionManager.eventSink = { name, payload -> activity.runOnUiThread { notifyListeners(name, JSObject(payload.toString())) } }
+        EncounterDiagnostics.eventSink = { payload -> activity.runOnUiThread { notifyListeners("encounterDiagnosticsChanged", JSObject(payload.toString())) } }
     }
 
     @PluginMethod fun getCapabilities(call: PluginCall) = call.resolve(capabilities())
@@ -67,16 +70,24 @@ class UniverseEncounterPlugin : Plugin() {
     @PluginMethod fun startReceiver(call: PluginCall) {
         if (!ensureReady(call, requireAdvertising = false)) return
         try {
+            val localUniverseId = call.getString("localUniverseId") ?: return call.reject("localUniverseId is required")
+            EncounterSessionManager.setLocalUniverseId(localUniverseId)
             val session = EncounterSessionManager.startReceiver()
+            var resolved = false
             nfcReader = UniverseNfcReader(activity, { bytes ->
                 try {
                     EncounterSessionManager.acceptBootstrap(bytes)
                     EncounterSessionManager.current()?.let { scheduleTimeout(it.sessionId, it.expiresAt) }
                     startScanner()
-                } catch (error: Exception) { fail(error.message ?: "nfc_bootstrap_failed") }
-            }, ::fail).also { it.start() }
+                } catch (error: Exception) { fail(error.message ?: "BOOTSTRAP_INVALID", error.message) }
+            }, { code, message ->
+                if (!resolved) { resolved = true; call.reject(code) }
+                fail(code, message)
+            }, {
+                EncounterDiagnostics.success("ROLE_READY", "[Receiver] Encounter role ready")
+                if (!resolved) { resolved = true; call.resolve(JSObject(session.asJson().toString())) }
+            }).also { it.requestStart() }
             scheduleTimeout(session.sessionId, session.expiresAt)
-            call.resolve(JSObject(session.asJson().toString()))
         } catch (error: Exception) { call.reject(error.message ?: "Unable to receive encounter", error) }
     }
 
@@ -116,6 +127,8 @@ class UniverseEncounterPlugin : Plugin() {
         call.resolve(JSObject().apply { if (session != null) put("session", JSObject(session.asJson().toString())) })
     }
 
+    @PluginMethod fun getEncounterDiagnostics(call: PluginCall) = call.resolve(JSObject(EncounterDiagnostics.snapshot().toString()))
+
     @PluginMethod fun openSystemSettings(call: PluginCall) {
         val action = if (call.getString("kind") == "nfc") Settings.ACTION_NFC_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS
         try { activity.startActivity(Intent(action)); call.resolve() } catch (error: Exception) { call.reject("Unable to open system settings", error) }
@@ -124,32 +137,44 @@ class UniverseEncounterPlugin : Plugin() {
     @PluginMethod fun updateRelationship(call: PluginCall) {
         val relationship = call.getObject("relationship") ?: return call.reject("relationship is required")
         val peerId = call.getString("peerId") ?: return call.reject("peerId is required")
-        val options = JSObject().apply { put("mode", "relationship_update"); put("peerUniverseId", peerId); put("relationship", relationship); put("peerHint", call.getObject("peerHint") ?: JSObject()) }
+        val initiatorUniverseId = call.getString("initiatorUniverseId") ?: return call.reject("initiatorUniverseId is required")
+        val options = JSObject().apply { put("mode", "relationship_update"); put("peerUniverseId", peerId); put("relationship", relationship); put("peerHint", call.getObject("peerHint") ?: JSObject()); put("initiatorUniverseId", initiatorUniverseId) }
         if (!ensureReady(call, requireAdvertising = true)) return
         try { beginInitiator(JSONObject(options.toString()), call) } catch (error: Exception) { call.reject(error.message ?: "Unable to update relationship", error) }
     }
 
-    override fun handleOnStop() { closeTransports(); EncounterSessionManager.cancel() }
-    override fun handleOnDestroy() { closeTransports(); EncounterSessionManager.cancel(); EncounterSessionManager.eventSink = null }
+    override fun handleOnResume() { nfcReader?.onResume() }
+    override fun handleOnPause() { nfcReader?.onPause() }
+    override fun handleOnDestroy() { closeTransports(); EncounterSessionManager.cancel(); EncounterSessionManager.eventSink = null; EncounterDiagnostics.eventSink = null }
 
     private fun startGattServer(onReady: () -> Unit) {
         gattServer = UniverseGattServer(
             context,
             onReady,
-            { advertiser?.stop(); EncounterSessionManager.markBleConnected() },
+            { advertiser?.stop(); EncounterDiagnostics.success("BLE_GATT_CONNECTED", "[Initiator] GATT connected"); EncounterSessionManager.markBleConnected() },
             { handleIncoming(it, true) },
-            ::fail,
+            { code -> fail(code) },
         ).also { it.start() }
     }
 
     private fun startScanner() {
+        if (!EncounterTransportGate.mayStartBleScan(EncounterSessionManager.bootstrapValidated())) return fail("BOOTSTRAP_INVALID", "BLE scan was requested before bootstrap validation")
         val token = EncounterSessionManager.token() ?: return fail("session_token_missing")
+        EncounterDiagnostics.success("BLE_SCAN_STARTED", "[Receiver] BLE scan started")
         scanner = UniverseBleScanner(context, { device ->
+            EncounterDiagnostics.success("BLE_ADVERTISEMENT_FOUND", "[Receiver] BLE advertisement found")
+            EncounterDiagnostics.pending("BLE_GATT_CONNECTING", "[Receiver] GATT connecting")
             gattClient = UniverseGattClient(context, {
                 EncounterSessionManager.markBleConnected()
                 gattClient?.send(EncounterSessionManager.receiverHello().toString().toByteArray(StandardCharsets.UTF_8))
-            }, { handleIncoming(it, false) }, ::fail).also { it.connect(device) }
-        }, ::fail).also { it.start(token) }
+            }, { handleIncoming(it, false) }, { code -> fail(code) }, { stage ->
+                when (stage) {
+                    "connected" -> EncounterDiagnostics.success("BLE_GATT_CONNECTED", "[Receiver] GATT connected")
+                    "services" -> EncounterDiagnostics.success("BLE_SERVICES_DISCOVERED", "[Receiver] GATT services discovered")
+                    "notifications" -> EncounterDiagnostics.success("BLE_NOTIFICATIONS_READY", "[Receiver] GATT notifications ready")
+                }
+            }).also { it.connect(device) }
+        }, { code -> fail(code) }).also { it.start(token) }
     }
 
     private fun handleIncoming(bytes: ByteArray, initiatorSide: Boolean) {
@@ -159,7 +184,10 @@ class UniverseEncounterPlugin : Plugin() {
                 "NATIVE_HELLO" -> {
                     require(initiatorSide)
                     EncounterSessionManager.acceptReceiverHello(json)
-                    gattServer?.send(JSONObject().put("type", "NATIVE_HELLO_ACK").put("sessionId", json.getString("sessionId")).toString().toByteArray(StandardCharsets.UTF_8))
+                    gattServer?.send(JSONObject().put("type", "NATIVE_HELLO_ACK").put("sessionId", json.getString("sessionId")).toString().toByteArray(StandardCharsets.UTF_8)) {
+                        val session = EncounterSessionManager.current()
+                        if (session?.mode != "existing_peer_sync") session?.relationshipProposal?.let { proposal -> sendSecure("PROPOSAL", JSONObject().put("relationship", proposal)) }
+                    }
                 }
                 "NATIVE_HELLO_ACK" -> EncounterSessionManager.markReceiverSecure()
                 else -> {
@@ -171,6 +199,12 @@ class UniverseEncounterPlugin : Plugin() {
     }
 
     private fun dispatchProtocolEvent(type: String, payload: JSONObject) {
+        when (type) {
+            "PROPOSAL" -> EncounterDiagnostics.success("PROPOSAL_RECEIVED", "[Receiver] Proposal received")
+            "PUBLIC_PROFILE", "SYNC_PROFILE" -> EncounterDiagnostics.success("PUBLIC_PROFILE_RECEIVED", "[Encounter] Public profile received")
+            "COMMIT_READY", "COMMIT" -> EncounterDiagnostics.success("COMMIT_STARTED", "[Encounter] Commit started")
+            "COMMIT_ACK" -> if (payload.optBoolean("final")) { EncounterDiagnostics.success("COMMIT_COMPLETED", "[Encounter] Commit completed"); EncounterDiagnostics.complete() }
+        }
         val event = when (type) {
             "PROPOSAL" -> "proposalReceived"
             "PROPOSAL_ACCEPT" -> "relationshipAccepted"
@@ -180,10 +214,14 @@ class UniverseEncounterPlugin : Plugin() {
             "ERROR" -> "encounterError"
             else -> "encounterStateChanged"
         }
-        notifyListeners(event, JSObject().put("messageType", type).put("payload", JSObject(payload.toString())))
+        val value = JSObject().put("messageType", type).put("payload", JSObject(payload.toString()))
+        if (type == "PROPOSAL") value.put("proposal", JSObject(payload.optJSONObject("relationship")?.toString() ?: "{}"))
+        notifyListeners(event, value)
     }
 
     private fun sendSecure(type: String, payload: JSONObject, onComplete: (() -> Unit)? = null) {
+        if (type == "COMMIT_READY" || type == "COMMIT") EncounterDiagnostics.success("COMMIT_STARTED", "[Encounter] Commit started")
+        if (type == "COMMIT_ACK" && payload.optBoolean("final")) { EncounterDiagnostics.success("COMMIT_COMPLETED", "[Encounter] Commit completed"); EncounterDiagnostics.complete() }
         val bytes = EncounterSessionManager.encryptMessage(type, payload).toString().toByteArray(StandardCharsets.UTF_8)
         val session = EncounterSessionManager.current() ?: error("encounter_inactive")
         if (session.role.name == "INITIATOR") gattServer?.send(bytes, onComplete) ?: error("ble_not_connected") else gattClient?.send(bytes, onComplete) ?: error("ble_not_connected")
@@ -240,14 +278,16 @@ class UniverseEncounterPlugin : Plugin() {
     }
 
     private fun beginInitiator(options: JSONObject, call: PluginCall) {
+        EncounterSessionManager.setLocalUniverseId(options.getString("initiatorUniverseId"))
         val session = EncounterSessionManager.startInitiator(options)
+        EncounterDiagnostics.success("HCE_SERVICE_READY", "[Initiator] HCE service ready for active session")
         startGattServer {
-            advertiser = UniverseBleAdvertiser(context, ::fail).also { it.start(EncounterSessionManager.token()!!) }
+            advertiser = UniverseBleAdvertiser(context) { code -> fail(code) }.also { it.start(EncounterSessionManager.token()!!) }
         }
         scheduleTimeout(session.sessionId, session.expiresAt)
         call.resolve(JSObject(session.asJson().toString()))
     }
 
-    private fun fail(code: String) { EncounterSessionManager.fail(code); closeTransports() }
+    private fun fail(code: String, message: String? = null) { val normalized = EncounterErrorCodes.normalize(code); EncounterDiagnostics.fail(normalized, message); EncounterSessionManager.fail(normalized); closeTransports() }
     private fun closeTransports() { nfcReader?.stop(); nfcReader = null; scanner?.stop(); scanner = null; advertiser?.stop(); advertiser = null; gattClient?.close(); gattClient = null; gattServer?.close(); gattServer = null }
 }

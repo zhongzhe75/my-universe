@@ -1,5 +1,6 @@
 import type { PublicProfileSettings, RelationshipProposalPreview, UniverseSnapshot } from '../core/models/universe'
 import { SimulatedProximityTransport, type SimulatedEncounterOptions } from '../core/proximity/SimulatedProximityTransport'
+import { NativeLifecycleSimulation } from '../core/proximity/EncounterDiagnostics'
 import { universeBackupService, universeRepository } from '../core/repository'
 import { UniverseRepository, UNIVERSE_STORAGE_KEY } from '../core/repository/UniverseRepository'
 import { DateService } from '../services/date/DateService'
@@ -130,6 +131,15 @@ export const encounterTestBridge = {
     const afterClear = universeRepository.getSnapshot().app.installationId
     await universeBackupService.restore(await universeBackupService.validate(generated.text))
     return { before, afterClear, afterRestore: universeRepository.getSnapshot().app.installationId, snapshot: publicSnapshot(universeRepository.getSnapshot()) }
+  },
+  nativeLifecycleSimulation(options: { bootstrapValid?: boolean } = {}) {
+    const events: string[] = []
+    const lifecycle = new NativeLifecycleSimulation(() => events.push('BLE_SCAN_STARTED'))
+    for (const step of ['NFC_READER_ENABLED', 'NFC_TAG_DISCOVERED', 'ISODEP_CONNECTED', 'SELECT_AID_SENT', 'SELECT_AID_RESPONSE_RECEIVED', 'AID_VALIDATED', 'BOOTSTRAP_RECEIVED'] as const) {
+      lifecycle.mark(step); events.push(step)
+    }
+    if (options.bootstrapValid !== false) lifecycle.mark('BOOTSTRAP_VALIDATED')
+    return { events, readerReady: lifecycle.receiverReady(), bleStarted: lifecycle.has('BLE_SCAN_STARTED') }
   },
 }
 

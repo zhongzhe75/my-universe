@@ -81,16 +81,16 @@ export class SimulatedProximityTransport {
       protocolVersion: options.failure === 'protocol_version_mismatch' ? 2 : proximityProtocolVersion,
       sessionId,
       mode,
+      initiatorUniverseId: ownerA.universeId,
       initiatorNonce: nonceA,
       initiatorEphemeralPublicKey: keysA.publicKey,
-      relationshipProposal: mode === 'existing_peer_sync' ? undefined : relationship,
       initiatorHint: hintA,
       bleServiceId: ENCOUNTER_SERVICE_UUID,
       bleSessionToken: token,
       expiresAt,
     }
-    const initiatorSession: EncounterSession = { sessionId, role: 'initiator', mode, state: 'waiting_for_nfc', createdAt: now, expiresAt, localNonce: nonceA, relationshipProposal: bootstrap.relationshipProposal, transportState: 'nfc_active' }
-    const receiverSession: EncounterSession = { sessionId, role: 'receiver', mode, state: 'waiting_for_nfc', createdAt: now, expiresAt, localNonce: nonceB, relationshipProposal: bootstrap.relationshipProposal, transportState: 'nfc_active', peerHint: hintA }
+    const initiatorSession: EncounterSession = { sessionId, role: 'initiator', mode, state: 'waiting_for_nfc', createdAt: now, expiresAt, localNonce: nonceA, relationshipProposal: mode === 'existing_peer_sync' ? undefined : relationship, transportState: 'nfc_active' }
+    const receiverSession: EncounterSession = { sessionId, role: 'receiver', mode, state: 'waiting_for_nfc', createdAt: now, expiresAt, localNonce: nonceB, transportState: 'nfc_active', peerHint: hintA }
     const wire: SecureEncounterEnvelope[] = []
     const stopped = (errorCode: string): SimulatedEncounterResult => {
       state(initiatorSession, 'error', 'closed').errorCode = errorCode

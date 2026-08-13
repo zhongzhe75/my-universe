@@ -116,3 +116,13 @@ test('simulation E2E 10: a restored relationship secret authenticates the next e
   expect(result.status).toBe('updated')
   expect((await local(page)).peers[0].remoteProfile.displayName).toBe('Blue Restored')
 })
+
+test('native lifecycle simulation gates BLE behind a validated APDU bootstrap', async ({ page }) => {
+  const missing = await page.evaluate(() => (window as any).__universeEncounterTest.nativeLifecycleSimulation({ bootstrapValid: false }))
+  expect(missing.readerReady).toBe(true)
+  expect(missing.bleStarted).toBe(false)
+  expect(missing.events).toEqual(['NFC_READER_ENABLED', 'NFC_TAG_DISCOVERED', 'ISODEP_CONNECTED', 'SELECT_AID_SENT', 'SELECT_AID_RESPONSE_RECEIVED', 'AID_VALIDATED', 'BOOTSTRAP_RECEIVED'])
+  const valid = await page.evaluate(() => (window as any).__universeEncounterTest.nativeLifecycleSimulation())
+  expect(valid.bleStarted).toBe(true)
+  expect(valid.events.at(-1)).toBe('BLE_SCAN_STARTED')
+})

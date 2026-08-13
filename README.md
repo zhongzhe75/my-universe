@@ -75,10 +75,10 @@ Implementation:
 ✓ simulation
 ✓ native build
 ✓ crypto/codec tests
-⚠ physical two-device radio validation pending
+⚠ physical validation in progress
 ```
 
-模拟测试验证协议状态机与隐私边界，但不能替代两台真实 Android 设备上的 NFC HCE、Reader Mode、BLE advertisement、GATT 和系统权限行为。
+第一次物理双机 smoke test 已暴露并修复 Reader Mode 生命周期、严格 AID 校验和本机身份假阳性问题；第二轮物理验证正在进行。自动化验证协议状态机与隐私边界，但不能替代两台真实 Android 设备上的 NFC HCE、Reader Mode、BLE advertisement、GATT 和系统权限行为。
 
 ### Binary distribution
 
@@ -133,4 +133,3 @@ cd android
 License: not selected yet.
 
 当前没有授予开源复用许可。公开可见不等于允许复制、修改或再分发；详见 [License Decision](LICENSE_DECISION.md)。
-

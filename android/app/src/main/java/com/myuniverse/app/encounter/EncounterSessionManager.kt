@@ -42,15 +42,18 @@ object EncounterSessionManager {
             put("protocolVersion", PROXIMITY_PROTOCOL_VERSION)
             put("sessionId", id)
             put("mode", mode)
+            put("initiatorUniverseId", options.getString("initiatorUniverseId"))
             put("initiatorNonce", nonce)
             put("initiatorEphemeralPublicKey", EncounterCrypto.encodePublicKey(keyPair))
-            next.relationshipProposal?.let { put("relationshipProposal", it) }
             put("initiatorHint", next.peerHint ?: JSONObject())
             put("bleServiceId", ENCOUNTER_SERVICE_UUID)
             put("bleSessionToken", token)
             put("expiresAt", NativeTime.format(expires))
         }
+        json.put("integrity", EncounterProtocolCodec.bootstrapIntegrity(json))
         session = next; localKeys = keyPair; bootstrap = EncounterProtocolCodec.encodeBootstrap(json); bleSessionToken = token
+        EncounterDiagnostics.begin(AppContextHolder.context, "INITIATOR", id)
+        EncounterDiagnostics.success("ROLE_READY", "[Initiator] Encounter role ready")
         emitState()
         return next
     }
@@ -60,6 +63,7 @@ object EncounterSessionManager {
         val next = NativeEncounterSession(UUID.randomUUID().toString(), EncounterRole.RECEIVER, "new_relationship", EncounterState.WAITING_FOR_NFC, now, EncounterSessionPolicy.expiresAt(now), EncounterCrypto.randomToken(24), transportState = TransportState.NFC_ACTIVE)
         session = next
         localKeys = EncounterCrypto.generateEphemeralKeyPair()
+        EncounterDiagnostics.begin(AppContextHolder.context, "RECEIVER", next.sessionId)
         emitState()
         return next
     }
@@ -72,13 +76,23 @@ object EncounterSessionManager {
             json.getString("sessionId"), EncounterRole.RECEIVER, json.getString("mode"), EncounterState.BOOTSTRAP_RECEIVED,
             current.createdAt, NativeTime.parse(json.getString("expiresAt")), current.localNonce,
             transportState = TransportState.BOOTSTRAP_COMPLETE,
-            peerHint = json.optJSONObject("initiatorHint"), relationshipProposal = json.optJSONObject("relationshipProposal"),
+            peerHint = json.optJSONObject("initiatorHint"), relationshipProposal = null,
         )
         session = replacement
+        EncounterDiagnostics.bindSession(replacement.sessionId)
         bleSessionToken = json.getString("bleSessionToken")
         val keys = localKeys ?: error("ephemeral_key_missing")
+        EncounterDiagnostics.success("BOOTSTRAP_VALIDATED", "[Receiver] Bootstrap validated")
+        EncounterDiagnostics.success("ECDH_STARTED", "[Receiver] ECDH started")
         sessionKey = EncounterCrypto.deriveSessionKey(keys, json.getString("initiatorEphemeralPublicKey"), replacement.sessionId, json.getString("initiatorNonce"), replacement.localNonce, PROXIMITY_PROTOCOL_VERSION)
-        eventSink?.invoke("peerDetected", JSONObject().apply { put("session", replacement.asJson()); put("peerHint", replacement.peerHint) })
+        val identity = remoteIdentity(json)
+        val localUniverseId = localUniverseId
+        if (identity.getString("universeId") == localUniverseId) {
+            EncounterDiagnostics.fail("SAME_UNIVERSE")
+            error("same_universe")
+        }
+        EncounterDiagnostics.success("REMOTE_HINT_RECEIVED", "[Receiver] Remote identity hint received")
+        eventSink?.invoke("peerDetected", JSONObject().apply { put("session", replacement.asJson()); put("remoteIdentity", identity) })
         emitState()
         return json
     }
@@ -90,10 +104,8 @@ object EncounterSessionManager {
         sessionKey = EncounterCrypto.deriveSessionKey(localKeys ?: error("ephemeral_key_missing"), value.getString("receiverEphemeralPublicKey"), current.sessionId, current.localNonce, current.remoteNonce!!, PROXIMITY_PROTOCOL_VERSION)
         current.state = if (current.mode == "existing_peer_sync") EncounterState.EXCHANGING_PROFILES else EncounterState.AWAITING_PROPOSAL_RESPONSE
         current.transportState = TransportState.SECURE
+        EncounterDiagnostics.success("SECURE_CHANNEL_ESTABLISHED", "[Initiator] Secure channel established")
         eventSink?.invoke("secureChannelEstablished", current.asJson())
-        if (current.mode == "new_relationship") current.relationshipProposal?.let {
-            eventSink?.invoke("proposalReceived", JSONObject().apply { put("sessionId", current.sessionId); put("proposal", it); put("peerHint", current.peerHint) })
-        }
         emitState()
     }
 
@@ -118,6 +130,7 @@ object EncounterSessionManager {
         val current = session ?: return
         current.state = if (current.mode == "existing_peer_sync") EncounterState.EXCHANGING_PROFILES else EncounterState.AWAITING_PROPOSAL_RESPONSE
         current.transportState = TransportState.SECURE
+        EncounterDiagnostics.success("SECURE_CHANNEL_ESTABLISHED", "[Receiver] Secure channel established")
         eventSink?.invoke("secureChannelEstablished", current.asJson())
         emitState()
     }
@@ -144,6 +157,7 @@ object EncounterSessionManager {
 
     @Synchronized fun activeBootstrap(): ByteArray? = if (session?.role == EncounterRole.INITIATOR && !expired()) bootstrap?.clone() else null
     @Synchronized fun token(): String? = bleSessionToken
+    @Synchronized fun bootstrapValidated(): Boolean = session?.transportState == TransportState.BOOTSTRAP_COMPLETE || session?.transportState == TransportState.BLE_SCANNING || session?.transportState == TransportState.BLE_CONNECTED || session?.transportState == TransportState.SECURE
     @Synchronized fun current(): NativeEncounterSession? { if (expired()) expire(); return session }
 
     @Synchronized fun cancel(emit: Boolean = true) {
@@ -175,4 +189,22 @@ object EncounterSessionManager {
         incomingSequence.reset()
     }
     private fun emitState() { session?.let { eventSink?.invoke("encounterStateChanged", it.asJson()) } }
+
+    @Volatile private var localUniverseId: String? = null
+    @Synchronized fun setLocalUniverseId(value: String) { localUniverseId = value }
+
+    private fun remoteIdentity(json: JSONObject): JSONObject {
+        val universeId = json.optString("initiatorUniverseId").takeIf { it.isNotBlank() } ?: error("remote_identity_missing")
+        val hint = json.optJSONObject("initiatorHint") ?: error("peer_hint_missing")
+        val fingerprint = hint.optString("universeFingerprint").takeIf { it.isNotBlank() } ?: error("peer_hint_missing")
+        return JSONObject().put("universeId", universeId).put("fingerprint", fingerprint).apply {
+            listOf("displayName", "zodiacId", "planetDesignation").forEach { key -> if (hint.has(key)) put(key, hint.get(key)) }
+            put("source", "nfc_bootstrap")
+        }
+    }
+
+}
+
+object AppContextHolder {
+    lateinit var context: android.content.Context
 }

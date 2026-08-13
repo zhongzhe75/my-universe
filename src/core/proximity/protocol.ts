@@ -102,7 +102,7 @@ export type ProximityMessage = PeerHello | PublicProfileExchange | RelationshipP
 
 export function validateBootstrap(value: EncounterBootstrap, now = Date.now()): void {
   if (value.protocolVersion !== proximityProtocolVersion) throw new Error('version_mismatch')
-  if (!value.sessionId || !value.initiatorNonce || !value.initiatorEphemeralPublicKey || !value.bleSessionToken) throw new Error('invalid_payload')
+  if (!value.sessionId || !value.initiatorUniverseId || !value.initiatorNonce || !value.initiatorEphemeralPublicKey || !value.bleSessionToken) throw new Error('invalid_payload')
   if (value.bleServiceId !== ENCOUNTER_SERVICE_UUID) throw new Error('invalid_payload')
   if (Date.parse(value.expiresAt) <= now) throw new Error('session_expired')
 }

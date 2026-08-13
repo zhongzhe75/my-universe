@@ -21,3 +21,7 @@ object EncounterCapabilityRules {
     fun encounterUsable(nfc: Boolean, nfcEnabled: Boolean, bluetooth: Boolean, bluetoothEnabled: Boolean, permissions: Boolean, advertisingRequired: Boolean, advertising: Boolean): Boolean =
         nfc && nfcEnabled && bluetooth && bluetoothEnabled && permissions && (!advertisingRequired || advertising)
 }
+
+object EncounterTransportGate {
+    fun mayStartBleScan(bootstrapValidated: Boolean): Boolean = bootstrapValidated
+}
