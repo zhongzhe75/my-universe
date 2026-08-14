@@ -1,6 +1,6 @@
 # Privacy
 
-《我的宇宙》默认完全离线。本说明描述 `v0.11.0-preview` 当前代码边界，不替代应用商店隐私声明或法律意见。
+《我的宇宙》默认完全离线。本说明描述 `v0.11.1-preview` 当前代码边界，不替代应用商店隐私声明或法律意见。
 
 ## What the app does not use
 
@@ -47,4 +47,3 @@ Android manifest 禁止系统备份 (`allowBackup=false`)。用户主动导出�
 - 丢失控制权时按敏感个人文件处理。
 
 格式细节见 [BACKUP_FORMAT.md](BACKUP_FORMAT.md)。
-

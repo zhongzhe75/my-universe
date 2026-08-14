@@ -30,9 +30,8 @@ personal-app
 
 ## First public release
 
-- Tag: `v0.11.0-preview`
-- Title: `My Universe v0.11.0 Preview — First Public Source Release`
+- Tag: `v0.11.1-preview`
+- Title: `My Universe v0.11.1 Preview — First Public Source Release`
 - Distribution: source only; no official APK asset
 
 远程仓库、description、topics、tag 和 Release 均需用户最终确认后再创建。
-

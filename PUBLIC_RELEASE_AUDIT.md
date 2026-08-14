@@ -1,4 +1,4 @@
-# Public Release Audit — v0.11.0-preview
+# Public Release Audit — v0.11.1-preview
 
 审计范围：当前工作区在首次本地 Git 初始化前的全部文件。发布策略为 Source Preview；不发布 APK/AAB，不自动创建或推送远端仓库。
 
@@ -47,7 +47,7 @@ AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，�
 
 - 选择正式 LICENSE；当前仓库没有授予复用许可，见 `LICENSE_DECISION.md`。
 - GitHub 仓库最终 public/private 选择、Description、Topics 与 Security Advisory 设置。
-- 是否创建 `v0.11.0-preview` Release；本 Preview 不应附 APK。
+- 是否创建 `v0.11.1-preview` Release；本 Preview 不应附 APK。
 - Production keystore/signing 的最终配置。
 - 修复 role routing 后的下一轮两台真实 Android 设备 NFC/BLE smoke/regression 验证（Physical validation in progress）。
 

@@ -13,6 +13,7 @@ export function CalibrationStarMap({
   zodiacName = 'ZODIAC',
   zodiacSymbol = '·',
   birthConstellation,
+  variant = 'default',
 }: {
   answeredNodeIds: Set<string>
   status: CalibrationStatus
@@ -22,6 +23,7 @@ export function CalibrationStarMap({
   zodiacName?: string
   zodiacSymbol?: string
   birthConstellation: ZodiacFormationSnapshot
+  variant?: 'default' | 'observation'
 }) {
   const complete = status === 'completed'
   const connections = calibrationNodes.map((node, index) => ({
@@ -37,7 +39,7 @@ export function CalibrationStarMap({
       : '开始校准'
 
   return (
-    <div className={`calibration-star-map${complete ? ' is-complete' : ''}`} aria-label={`艺术化 ${zodiacName} 校准星图`}>
+    <div className={`calibration-star-map calibration-star-map--${variant}${complete ? ' is-complete' : ''}`} aria-label={`艺术化 ${zodiacName} 校准星图`}>
       <BirthConstellationField snapshot={birthConstellation} phase="background" placement="map" />
       <svg viewBox="0 0 320 340" aria-hidden="true">
         <g className="calibration-connections">
@@ -73,11 +75,15 @@ export function CalibrationStarMap({
           </span>
         )
       })}
-      <button className="calibration-core" type="button" onClick={onCore} aria-label={coreLabel}>
-        <span aria-hidden="true" />
-        <small>{complete ? 'STAR CORE' : 'CALIBRATE'}</small>
-        <strong>{complete ? '星核' : status === 'in_progress' ? '继续观测' : '开始校准'}</strong>
-      </button>
+      {variant === 'observation' ? (
+        <div className="calibration-core calibration-core--forming" aria-hidden="true"><span /><small>FORMING</small></div>
+      ) : (
+        <button className="calibration-core" type="button" onClick={onCore} aria-label={coreLabel}>
+          <span aria-hidden="true" />
+          <small>{complete ? 'STAR CORE' : 'CALIBRATE'}</small>
+          <strong>{complete ? '星核' : status === 'in_progress' ? '继续观测' : '开始校准'}</strong>
+        </button>
+      )}
       <div className="calibration-zodiac-mark" aria-hidden="true"><span>{zodiacName.toUpperCase()} FIELD</span><b>{zodiacSymbol}</b></div>
     </div>
   )

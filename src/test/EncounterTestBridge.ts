@@ -96,6 +96,10 @@ export const encounterTestBridge = {
     }
     return publicSnapshot(universeRepository.getSnapshot())
   },
+  addRecordingStardust(amount = 120): UniverseSnapshot {
+    universeRepository.addStardustForDevelopment(amount)
+    return publicSnapshot(universeRepository.getSnapshot())
+  },
   createRemote(input: { displayName: string; month: number; day: number }): UniverseSnapshot {
     remote = new UniverseRepository(new MemoryStorage(), new DateService())
     remote.completeOwnerSetup({ displayName: input.displayName, birthDate: { month: input.month, day: input.day }, gender: 'prefer_not_to_say' })

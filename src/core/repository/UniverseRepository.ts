@@ -143,17 +143,21 @@ export class UniverseRepository {
       if (!draft.owner) throw new Error('Owner profile is missing')
       const old = draft.owner.birthDate
       if (old.year === birthDate.year && old.month === birthDate.month && old.day === birthDate.day) return
+      const birthdayChanged = old.month !== birthDate.month || old.day !== birthDate.day
+      const birthYearChanged = old.year !== birthDate.year
       const now = this.dates.now().toISOString()
       draft.owner.birthDate = structuredClone(birthDate)
       draft.owner.zodiacId = zodiacService.resolve(birthDate.month, birthDate.day).id
-      if (draft.publicProfileSettings.birthday || draft.publicProfileSettings.zodiac || draft.publicProfileSettings.planet || draft.publicProfileSettings.signature || (draft.publicProfileSettings.birthYear && old.year !== birthDate.year)) draft.owner.profileRevision += 1
+      if ((birthdayChanged && (draft.publicProfileSettings.birthday || draft.publicProfileSettings.zodiac || draft.publicProfileSettings.planet || draft.publicProfileSettings.signature)) || (birthYearChanged && draft.publicProfileSettings.birthYear)) draft.owner.profileRevision += 1
       draft.owner.updatedAt = now
       draft.universe.planetState.designation = zodiacService.planetDesignation(birthDate)
       draft.universe.planetState.zodiacId = draft.owner.zodiacId
-      draft.signatures.forEach((signature) => { if (signature.status !== 'archived') signature.status = 'archived' })
-      draft.resonanceComparisons = []
-      for (const wish of draft.starWishState.wishes) {
-        if (wish.status === 'sealed' && wish.revealRule?.kind === 'next_birthday') wish.revealRule.revealOnLocalDate = this.dates.getNextOwnerBirthday(birthDate)
+      if (birthdayChanged) {
+        draft.signatures.forEach((signature) => { if (signature.status !== 'archived') signature.status = 'archived' })
+        draft.resonanceComparisons = []
+        for (const wish of draft.starWishState.wishes) {
+          if (wish.status === 'sealed' && wish.revealRule?.kind === 'next_birthday') wish.revealRule.revealOnLocalDate = this.dates.getNextOwnerBirthday(birthDate)
+        }
       }
       draft.universe.lastUpdatedAt = now
     })

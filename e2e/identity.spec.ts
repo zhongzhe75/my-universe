@@ -26,13 +26,13 @@ async function snapshot(page: Page) {
 }
 
 async function openArchive(page: Page) {
-  await page.getByRole('button', { name: '打开宇宙档案' }).click()
+  await page.getByRole('button', { name: '打开观测者档案' }).click()
   await expect(page.getByRole('heading', { name: '观测者档案' })).toBeVisible()
 }
 
 async function openDeveloperPanel(page: Page) {
-  await openArchive(page)
-  const version = page.getByRole('button', { name: /v0\.11\.0-preview/ })
+  await page.getByRole('button', { name: '打开宇宙档案' }).click()
+  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await expect(page.getByRole('complementary', { name: '观测校准台' })).toBeVisible()
 }
@@ -225,7 +225,9 @@ test('public profile changes increment revision and a peer revision can be detec
   await page.locator('.profile-editor').getByRole('button', { name: '保存' }).click()
   expect((await snapshot(page)).owner.profileRevision).toBe(initialRevision + 1)
 
-  const version = page.getByRole('button', { name: /v0\.11\.0-preview/ })
+  await page.getByRole('button', { name: '返回 Planet', exact: true }).click()
+  await page.getByRole('button', { name: '打开宇宙档案' }).click()
+  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await page.getByRole('button', { name: 'Create Mock Peer' }).click()
   await expect(page.getByText(/Mock peer/)).toBeVisible()

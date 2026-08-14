@@ -25,8 +25,8 @@ test.beforeEach(async ({ page }) => createLocalUniverse(page))
 test('my galaxy is a planetary space and browser mode never pretends native success', async ({ page }) => {
   await page.getByRole('button', { name: '进入我的星系' }).click()
   await expect(page.getByRole('heading', { name: '我的星系' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '等待新的相遇' })).toBeVisible()
-  await page.getByRole('button', { name: /宇宙相遇/ }).click()
+  await expect(page.getByRole('heading', { name: '尚未发现其他宇宙' })).toBeVisible()
+  await page.getByRole('button', { name: /发起相遇/ }).click()
   await expect(page.getByText('宇宙相遇需要在 Android APK 中使用。浏览器仅供协议模拟测试。')).toBeVisible()
 })
 

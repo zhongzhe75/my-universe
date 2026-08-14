@@ -59,7 +59,7 @@ async function recoverTodaySignal(page: import('@playwright/test').Page) {
 
 async function openDeveloperPanel(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: '打开宇宙档案' }).click()
-  const version = page.getByRole('button', { name: /v0\.11\.0-preview/ })
+  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await expect(page.getByRole('complementary', { name: '观测校准台' })).toBeVisible()
 }
@@ -91,7 +91,7 @@ test('orbit navigation stays inside the universe world', async ({ page }) => {
   await expect(page.getByText('Virgo 星域仍在等待星核参数。')).toBeVisible()
   await page.getByRole('button', { name: '观测记录' }).click()
   await expect(page.getByText('当前观测记录不足')).toBeVisible()
-  await expect(page.getByText('这里记录这个宇宙已经发生过、并值得保留的变化。')).toBeVisible()
+  await expect(page.getByText('沿着轨迹往回走，查看这个 Universe 曾经发生的变化。')).toBeVisible()
 })
 
 test('partial calibration survives leaving the star map and resumes at the next node', async ({ page }) => {
@@ -158,7 +158,7 @@ test('today sky leads from a visible planet difference to one recovered record',
   await page.getByRole('button', { name: '观测记录' }).click()
   await expect(page.locator('.observation-timeline article')).toHaveCount(1)
   await expect(page.locator('.timeline-entry--event')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '宇宙时间线' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '时间星轨' })).toBeVisible()
 })
 
 test('reopening on the same day reuses the observation and never repeats its reward', async ({ page }) => {

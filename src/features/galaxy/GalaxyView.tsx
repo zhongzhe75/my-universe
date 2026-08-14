@@ -6,6 +6,8 @@ import { zodiacService } from '../../core/zodiac/ZodiacService'
 import { proposalLabel } from '../../core/proximity/protocol'
 import { nativeEncounterController } from '../../services/encounter/NativeEncounterController'
 import { universeEncounterNative } from '../../services/encounter/UniverseEncounterNative'
+import { BirthConstellationField } from '../../components/space/BirthConstellationField'
+import { createZodiacFormationSnapshot } from '../../core/zodiac/zodiacFormationSnapshot'
 
 const relationships: Array<{ kind: RelationshipKind; label: string }> = [
   { kind: 'partner', label: '伴侣' }, { kind: 'bestie', label: '闺蜜' }, { kind: 'brother', label: '兄弟' },
@@ -21,6 +23,7 @@ export function GalaxyView({ snapshot, onClose }: { snapshot: UniverseSnapshot; 
   const [screen, setScreen] = useState<'galaxy' | 'encounter' | 'peer'>('galaxy')
   const [selectedPeerId, setSelectedPeerId] = useState<string>()
   const [encounterPeerId, setEncounterPeerId] = useState<string>()
+  const [encounterRole, setEncounterRole] = useState<'choose' | 'initiator' | 'receiver'>('choose')
   const controller = useSyncExternalStore(nativeEncounterController.subscribe, nativeEncounterController.snapshot)
   const selectedPeer = snapshot.peers.find((peer) => peer.peerUniverseId === selectedPeerId)
 
@@ -34,18 +37,21 @@ export function GalaxyView({ snapshot, onClose }: { snapshot: UniverseSnapshot; 
         <div><small>PERSONAL GALAXY</small><h2>我的星系</h2><p>这里是与其他宇宙相遇、建立轨道并查看好友 Planet 的地方。</p></div>
         <i />
       </header>
-      {screen === 'galaxy' && <GalaxyOverview snapshot={snapshot} onEncounter={(peerId) => { setEncounterPeerId(peerId); setScreen('encounter') }} onPeer={openPeer} />}
-      {screen === 'encounter' && <EncounterPanel snapshot={snapshot} state={controller} targetPeerId={encounterPeerId} />}
+      {screen === 'galaxy' && <GalaxyOverview snapshot={snapshot} onEncounter={(peerId, role = 'choose') => { setEncounterPeerId(peerId); setEncounterRole(role); setScreen('encounter') }} onPeer={openPeer} />}
+      {screen === 'encounter' && <EncounterPanel snapshot={snapshot} state={controller} targetPeerId={encounterPeerId} initialRole={encounterRole} />}
       {screen === 'peer' && selectedPeer && <PeerDetail peer={selectedPeer} onSync={() => { void nativeEncounterController.startSync(selectedPeer.peerUniverseId); setEncounterPeerId(selectedPeer.peerUniverseId); setScreen('encounter') }} onUpdate={() => { setEncounterPeerId(selectedPeer.peerUniverseId); setScreen('encounter') }} onRemoved={() => { setSelectedPeerId(undefined); setScreen('galaxy') }} />}
     </section>
   )
 }
 
-function GalaxyOverview({ snapshot, onEncounter, onPeer }: { snapshot: UniverseSnapshot; onEncounter: (peerId?: string) => void; onPeer: (id: string) => void }) {
+function GalaxyOverview({ snapshot, onEncounter, onPeer }: { snapshot: UniverseSnapshot; onEncounter: (peerId?: string, role?: 'choose' | 'initiator' | 'receiver') => void; onPeer: (id: string) => void }) {
   const ordered = snapshot.galaxy.peerOrbitOrder.map((id) => snapshot.peers.find((peer) => peer.peerUniverseId === id)).filter(Boolean) as PeerUniverse[]
+  const zodiac = zodiacService.get(snapshot.owner!.zodiacId!)
+  const formation = useMemo(() => createZodiacFormationSnapshot(zodiac), [zodiac])
   return (
     <div className="galaxy-overview">
       <div className={`galaxy-system${ordered.length ? ' has-peers' : ''}`}>
+        <div className="galaxy-birth-field" aria-hidden="true"><BirthConstellationField snapshot={formation} phase="edges" /></div>
         <div className="galaxy-self"><i /><span>{snapshot.universe.planetState.designation}</span></div>
         {[0, 1, 2].map((ring) => <i key={ring} className={`galaxy-ring galaxy-ring--${ring + 1}`} />)}
         {ordered.slice(0, 8).map((peer, index) => {
@@ -54,18 +60,18 @@ function GalaxyOverview({ snapshot, onEncounter, onPeer }: { snapshot: UniverseS
           return <button key={peer.peerUniverseId} type="button" className={`galaxy-peer-orb galaxy-peer-orb--${peer.relationship?.kind ?? 'friend'}`} style={{ '--orbit-angle': `${angle}deg`, '--orbit-radius': `${radius}%` } as React.CSSProperties} onClick={() => onPeer(peer.peerUniverseId)} aria-label={`查看 ${peerDisplayName(peer)}`}><i /><span>{peerDisplayName(peer)}</span></button>
         })}
       </div>
-      {!ordered.length ? <div className="galaxy-empty"><h3>等待新的相遇</h3><p>这里还没有其他宇宙。与另一台安装《我的宇宙》的 Android 设备靠近，可以建立第一条关系轨道。</p><small>只有在你主动发起或接收相遇时，NFC 与蓝牙临时信号才会开启。</small></div> : <p className="galaxy-count">已建立轨道&nbsp; {ordered.length}</p>}
-      <button className="galaxy-encounter-entry" type="button" onClick={() => onEncounter()}><i /><span>宇宙相遇</span><small>让两个宇宙在现实中靠近</small></button>
+      {!ordered.length ? <div className="galaxy-empty"><h3>尚未发现其他宇宙</h3><p>你的 Planet 正在这里，空轨道等待第一次真实相遇。</p><small>只有主动进入相遇时，NFC 与蓝牙临时信号才会开启。</small></div> : <p className="galaxy-count">已建立轨道&nbsp; {ordered.length}</p>}
+      {!ordered.length ? <div className="galaxy-encounter-nodes" aria-label="宇宙相遇入口"><button type="button" onClick={() => onEncounter(undefined, 'initiator')}><i /><b>发起相遇</b><span>向外发送一条轨道请求</span></button><button type="button" onClick={() => onEncounter(undefined, 'receiver')}><i /><b>接收相遇</b><span>等待另一个 Universe 靠近</span></button></div> : <button className="galaxy-encounter-entry" type="button" onClick={() => onEncounter()}><i /><span>宇宙相遇</span><small>让两个宇宙在现实中靠近</small></button>}
       {snapshot.encounters.pendingCommits.map((commit) => <button className="pending-orbit-entry" type="button" key={commit.commitId} onClick={() => onEncounter(commit.peerUniverseId)}><span>上一次轨道建立尚未完成</span><small>{commit.remoteProfile.displayName || commit.remoteProfile.universeFingerprint} · 继续建立</small></button>)}
       {!!ordered.length && <div className="galaxy-peer-list"><small>ESTABLISHED ORBITS</small>{ordered.map((peer) => <button type="button" key={peer.peerUniverseId} onClick={() => onPeer(peer.peerUniverseId)}><i /><span><b>{peerDisplayName(peer)}</b><small>{relationshipText(peer)} · 上次同步 {new Date(peer.lastSyncedAt).toLocaleDateString('zh-CN')}</small></span><em>›</em></button>)}</div>}
     </div>
   )
 }
 
-export function EncounterPanel({ snapshot, state, targetPeerId }: { snapshot: UniverseSnapshot; state: ReturnType<typeof nativeEncounterController.snapshot>; targetPeerId?: string }) {
+export function EncounterPanel({ snapshot, state, targetPeerId, initialRole = 'choose' }: { snapshot: UniverseSnapshot; state: ReturnType<typeof nativeEncounterController.snapshot>; targetPeerId?: string; initialRole?: 'choose' | 'initiator' | 'receiver' }) {
   const target = snapshot.peers.find((peer) => peer.peerUniverseId === targetPeerId)
   const pending = snapshot.encounters.pendingCommits.find((commit) => commit.peerUniverseId === targetPeerId)
-  const [role, setRole] = useState<'choose' | 'initiator' | 'receiver'>(target || pending ? 'initiator' : 'choose')
+  const [role, setRole] = useState<'choose' | 'initiator' | 'receiver'>(target || pending ? 'initiator' : initialRole)
   const [kind, setKind] = useState<RelationshipKind>(target?.relationship?.kind ?? pending?.relationship.kind ?? 'friend')
   const [customLabel, setCustomLabel] = useState(target?.relationship?.customLabel ?? pending?.relationship.customLabel ?? '')
   const [starting, setStarting] = useState(false)

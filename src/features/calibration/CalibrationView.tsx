@@ -84,7 +84,7 @@ export function CalibrationView({
         setNodeIndex(result.nextNodeIndex)
         setFeedbackOption(null)
       }
-    }, motionDuration(820)))
+    }, motionDuration(560)))
   }
 
   if (mode === 'profile') {
@@ -143,8 +143,17 @@ export function CalibrationView({
           <div><small>观测节点</small><strong>{`${nodeIndex + 1}`.padStart(2, '0')}</strong></div>
           <span>{calibration.answers.length} / 12</span>
         </header>
-        <div className="active-observation-star" aria-hidden="true">
-          <i /><span /><b />
+        <div className="calibration-observation-formation">
+          <CalibrationStarMap
+            answeredNodeIds={answeredIds}
+            status={calibration.status}
+            currentNodeId={node.id}
+            onCore={() => undefined}
+            zodiacName={zodiac.nameEn}
+            zodiacSymbol={zodiac.symbol}
+            birthConstellation={birthConstellation}
+            variant="observation"
+          />
           <small>{axis ? `${axis.leftLabel} · ${axis.rightLabel}` : 'OBSERVING'}</small>
         </div>
         <div className="calibration-question">

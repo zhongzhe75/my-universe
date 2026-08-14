@@ -1,6 +1,6 @@
 # Android Build
 
-本文说明从源码构建 `v0.11.0-preview`。当前 Application ID 为 `com.myuniverse.app`，versionCode 为 `15`，target/compile SDK 为 `35`，min SDK 为 `23`。
+本文说明从源码构建 `v0.11.1-preview`。当前 Application ID 为 `com.myuniverse.app`，versionCode 为 `16`，target/compile SDK 为 `35`，min SDK 为 `23`。
 
 ## Toolchain
 

@@ -1,6 +1,5 @@
 import type { UniverseSnapshot } from '../../core/models/universe'
 import { BackupPanel } from '../backup/BackupPanel'
-import { OwnerProfilePanel } from '../identity/OwnerProfilePanel'
 import { identityService } from '../../core/identity/IdentityService'
 
 export function AboutPanel({
@@ -9,12 +8,14 @@ export function AboutPanel({
   onClose,
   onVersionTap,
   onRestored,
+  onOpenProfile,
 }: {
   snapshot: UniverseSnapshot
   developerMode: boolean
   onClose: () => void
   onVersionTap: () => void
   onRestored: () => void
+  onOpenProfile: () => void
 }) {
   return (
     <aside className="about-panel" aria-label="宇宙档案">
@@ -27,10 +28,12 @@ export function AboutPanel({
         <div><dt>Observer</dt><dd>1</dd></div>
         <div><dt>Current Status</dt><dd>Observing</dd></div>
       </dl>
-      <OwnerProfilePanel snapshot={snapshot} />
+      <button className="settings-profile-entry" type="button" onClick={onOpenProfile}>
+        <span><small>OBSERVER</small><b>观测者档案</b><em>查看与编辑 Universe 主人资料</em></span><i aria-hidden="true">›</i>
+      </button>
       <BackupPanel snapshot={snapshot} onRestored={onRestored} />
       <button className="version-signal" type="button" onClick={onVersionTap}>
-        v0.11.0-preview {developerMode && <span>· DEVELOPER ACCESS</span>}
+        v0.11.1-preview {developerMode && <span>· DEVELOPER ACCESS</span>}
       </button>
     </aside>
   )

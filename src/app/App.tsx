@@ -8,6 +8,7 @@ import { UniverseShell } from './UniverseShell'
 import { OwnerSetupFlow } from '../features/identity/OwnerSetupFlow'
 import { useUniverse } from '../core/state/useUniverse'
 import '../styles/global.css'
+import '../styles/ux-reframing.css'
 import { zodiacService } from '../core/zodiac/ZodiacService'
 import { createZodiacFormationSnapshot } from '../core/zodiac/zodiacFormationSnapshot'
 

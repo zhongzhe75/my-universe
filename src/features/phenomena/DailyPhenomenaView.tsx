@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useUniverse } from '../../core/state/useUniverse'
 import { universeRepository } from '../../core/repository'
 import { dateService } from '../../services/date/DateService'
@@ -55,12 +55,20 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
   const localDate = dateService.toLocalDateString()
   const observation = snapshot.dailyObservations.find((item) => item.localDate === localDate)
   const event = snapshot.celestialEvents.find((item) => item.localDate === localDate)
+  const [visualPhase, setVisualPhase] = useState<'detected' | 'tracking' | 'approaching' | 'recovered'>('detected')
+  const trackingTimer = useRef<number | null>(null)
 
   useEffect(() => {
     if (snapshot.calibration.status !== 'completed') return
     universeRepository.ensureTodayCycle()
     universeRepository.viewTodayObservation()
   }, [localDate, snapshot.calibration.status])
+
+  useEffect(() => {
+    if (!event) return
+    setVisualPhase(event.status === 'recovered' ? 'recovered' : event.status === 'detected' ? 'approaching' : 'detected')
+    return () => { if (trackingTimer.current !== null) window.clearTimeout(trackingTimer.current) }
+  }, [event?.id, event?.status])
 
   if (snapshot.calibration.status !== 'completed') {
     return (
@@ -77,11 +85,14 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
 
   const detect = () => {
     if (!universeRepository.detectTodayEvent()) return
+    setVisualPhase('tracking')
+    trackingTimer.current = window.setTimeout(() => setVisualPhase('approaching'), 620)
     void platformService.celestialImpact(snapshot.preferences.hapticsEnabled, 'detect')
   }
 
   const recover = () => {
     if (!universeRepository.recoverTodayEvent()) return
+    setVisualPhase('recovered')
     void platformService.celestialImpact(
       snapshot.preferences.hapticsEnabled,
       event.level === 'III' || event.level === 'OMEGA' ? 'rare' : 'recover',
@@ -93,24 +104,41 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
       <header className="phenomena-header">
         <small>DAILY CELESTIAL / {localDate.replaceAll('-', '.')}</small>
         <h1>今日天象</h1>
-        <p>这里显示今天的宇宙变化与当前主要信号。</p>
         <span>{observation.specialDateKind === 'birthday' ? `${zodiacService.birthCode(owner.birthDate, '.')} / SPECIAL RESONANCE` : `${zodiac.nameEn.toUpperCase()} OBSERVATION FIELD`}</span>
       </header>
 
+      <div className={`daily-sky-window daily-sky-window--phenomenon is-${visualPhase}`} style={{
+        '--today-aurora': observation.skyState.auroraModifier,
+        '--today-dust': observation.skyState.dustActivityModifier,
+        '--today-drift': observation.skyState.cloudDriftModifier,
+      } as CSSProperties} aria-label="今天的天空与异常轨迹" data-testid={`celestial-event-${event.status}`} data-visual-phase={visualPhase}>
+        <i /><i /><i /><span /><b />
+        <div className="celestial-trajectory" aria-hidden="true"><i /><i /><i /></div>
+        <button
+          className="celestial-object"
+          type="button"
+          disabled={event.status === 'recovered' || visualPhase === 'tracking'}
+          onClick={event.status === 'undiscovered' ? detect : recover}
+          aria-label={event.status === 'undiscovered' ? '追踪异常轨迹' : event.status === 'detected' ? '轻触回收未知星体' : '今日异常已回收'}
+        >
+          <i /><span /><b />
+        </button>
+        <div className="daily-field-relation">
+          <small>{zodiac.nameEn} 星域</small>
+          <strong>{visualPhase === 'recovered' ? '异常消失，只留下一点微光' : visualPhase === 'tracking' ? '正在锁定这条轨迹' : visualPhase === 'approaching' ? '未知星体正在靠近' : '外围出现一条异常轨迹'}</strong>
+          <em>{event.status === 'undiscovered' ? '触碰轨迹开始追踪' : event.status === 'detected' ? '触碰靠近的星体完成回收' : '今日天空已恢复安静'}</em>
+        </div>
+      </div>
+
       <article className="daily-reading" data-testid="daily-observation">
-        <small>今天检测到的主要信号</small>
+        <small>今天的主要现象</small>
         <p className="daily-primary-signal">{observation.primarySignal}</p>
         {observation.secondarySignal && <p className="daily-secondary-signal">{observation.secondarySignal}</p>}
       </article>
 
-      <div className="daily-sky-window" style={{
-        '--today-aurora': observation.skyState.auroraModifier,
-        '--today-dust': observation.skyState.dustActivityModifier,
-        '--today-drift': observation.skyState.cloudDriftModifier,
-      } as CSSProperties} aria-label="今日天象场">
-        <i /><i /><i /><span /><b />
-        <div className="daily-field-relation"><small>{zodiac.nameEn} 星域</small><em>今日信号轨迹</em><strong>{event.status === 'recovered' ? '已恢复安静' : event.status === 'detected' ? '轨迹已锁定' : '异常正在接近'}</strong></div>
-      </div>
+      {event.status === 'recovered' && (
+        <section className="daily-recovered-layer" aria-label="回收结果"><RecoveredSignal event={event} /></section>
+      )}
 
       <section className="daily-guidance-grid" aria-label="今日观测提示">
         <div className="daily-guidance">
@@ -129,28 +157,6 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
             <span>{observation.luckyElement.value}</span>
           </div>
         )}
-      </section>
-
-      <section className="daily-event-layer" aria-label="今日事件">
-        <header><small>TODAY'S EVENT</small><h2>今日事件</h2><span>{event.status === 'recovered' ? '已记录' : event.status === 'detected' ? '可回收' : '待追踪'}</span></header>
-        <div className={`celestial-encounter is-${event.status}`} data-testid={`celestial-event-${event.status}`}>
-        <div className="unknown-body" aria-hidden="true"><i /><span /><b /></div>
-        {event.status === 'undiscovered' && (
-          <>
-            <small>UNCLASSIFIED TRAJECTORY</small>
-            <p>检测到异常轨迹</p>
-            <button type="button" onClick={detect}>追踪异常轨迹</button>
-          </>
-        )}
-        {event.status === 'detected' && (
-          <>
-            <small>TRAJECTORY LOCKED / {levelLabels[event.level]}</small>
-            <p>未知星体正在接近。</p>
-            <button type="button" onClick={recover}>轻触回收未知星体</button>
-          </>
-        )}
-        {event.status === 'recovered' && <RecoveredSignal event={event} />}
-        </div>
       </section>
 
       {event.status === 'recovered' && <div className="daily-continuity"><strong>今日天象已记录。</strong><span>新的天象会在下一次日期变化后形成。</span><small>下一次观测 · 明日</small></div>}

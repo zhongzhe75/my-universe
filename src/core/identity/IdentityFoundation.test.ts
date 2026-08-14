@@ -55,6 +55,29 @@ describe('identity foundation', () => {
     expect(JSON.stringify(await publicProfileService.generate(repository.getSnapshot(), new Date().toISOString()))).not.toContain('小张')
   })
 
+  it('increments revision only when the changed owner field is in the public observation range', () => {
+    const repository = repositoryFor()
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(1)
+
+    repository.correctBirthDate({ year: 1999, month: 3, day: 12 })
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(1)
+
+    repository.setPublicProfileSetting('birthYear', true)
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(2)
+    repository.correctBirthDate({ year: 2000, month: 3, day: 12 })
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(3)
+
+    repository.correctBirthDate({ year: 2000, month: 8, day: 25 })
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(4)
+    expect(repository.getSnapshot().owner).toMatchObject({ birthDate: { year: 2000, month: 8, day: 25 }, zodiacId: 'virgo' })
+
+    repository.updateGender('male')
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(4)
+    repository.setPublicProfileSetting('gender', true)
+    repository.updateGender('custom', '旅行者')
+    expect(repository.getSnapshot().owner!.profileRevision).toBe(6)
+  })
+
   it('builds a whitelisted public snapshot and excludes private state', async () => {
     const repository = repositoryFor()
     repository.completeCalibrationWithMockData()

@@ -8,7 +8,7 @@
 
 **宇宙可以建立，但永远不会完成。**
 
-`v0.11.0-preview` 是第一次公开源码预览，当前目标平台是 Android。Web 版本用于开发和自动化测试。
+`v0.11.1-preview` 是计划中的第一次公开源码预览，当前目标平台是 Android。Web 版本用于开发和自动化测试。
 
 ## Screenshots
 
@@ -84,7 +84,7 @@ Implementation:
 
 **No official APK is distributed in this preview.**
 
-`v0.11.0-preview` 目前只发布源码。完成物理多设备 NFC/BLE 验证与 production signing 后，才会考虑提供正式签名的 Android binary。请勿将本地 Debug APK 视为官方分发包。
+`v0.11.1-preview` 目前只计划发布源码。完成物理多设备 NFC/BLE 验证与 production signing 后，才会考虑提供正式签名的 Android binary。请勿将本地 Debug APK 视为官方分发包。
 
 ## Quick Start
 

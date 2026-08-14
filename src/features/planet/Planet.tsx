@@ -201,7 +201,7 @@ export function Planet({
   return (
     <div
       ref={shellRef}
-      role="button"
+      role={interactive ? 'button' : 'img'}
       className={`planet-shell${compact ? ' planet-shell--compact' : ''}${interactive ? '' : ' planet-shell--passive'}${stabilizing ? ' is-spectrum-stabilizing' : ''}${anchoring ? ' is-surface-anchoring' : ''}`}
       aria-label={interactive ? `观测 ${designation}` : designation}
       data-calibrated-axes={visual.calibratedAxisCount}

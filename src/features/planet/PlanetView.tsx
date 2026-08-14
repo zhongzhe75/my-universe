@@ -23,6 +23,7 @@ export function PlanetView({
   pendingMilestone,
   onAcknowledgeMilestone,
   onOpenPhenomena,
+  onOpenProfile,
   onOpenGalaxy,
   onOpenSpectrum,
   onOpenSurface,
@@ -62,6 +63,7 @@ export function PlanetView({
   pendingMilestone?: UniverseMilestoneId
   onAcknowledgeMilestone: (id: UniverseMilestoneId) => void
   onOpenPhenomena: () => void
+  onOpenProfile: () => void
   onOpenGalaxy: () => void
   onOpenSpectrum: () => void
   onOpenSurface: () => void
@@ -170,9 +172,12 @@ export function PlanetView({
   return (
     <section className="planet-view" data-testid="planet-view" data-daily-sky={visualState.dailyStarDensity.toFixed(3)}>
       <header className="planet-telemetry">
-        <div><small>OBJECT</small><span>{designation.toUpperCase()}</span></div>
-        <i aria-hidden="true" />
-        <div><small>STATUS</small><span>{todayEvent?.status === 'detected' ? 'SIGNAL LOCKED' : 'OBSERVING'}</span></div>
+        <button className="planet-owner-entry" type="button" onClick={onOpenProfile} aria-label="打开观测者档案">
+          <span><small>OWNER PLANET</small><strong>{designation}</strong></span>
+          <i aria-hidden="true" />
+          <span><small>BIRTH FIELD</small><strong>{zodiacSymbol} · {snapshot.owner?.displayName}</strong></span>
+          <em aria-hidden="true">›</em>
+        </button>
       </header>
       <div className="planet-stage">
         <div className="coordinate coordinate--left" aria-hidden="true">OBJECT&nbsp; {designation.replace('Planet ', '')}</div>

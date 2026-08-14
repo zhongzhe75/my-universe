@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useUniverse } from '../../core/state/useUniverse'
 import type { CelestialEvent, UniverseMomentSource } from '../../core/models/universe'
 import { dateService } from '../../services/date/DateService'
@@ -11,6 +12,8 @@ interface TimelineEntry {
   kind: TimelineKind
   label: string
   text: string
+  echoId?: string
+  significant?: boolean
 }
 
 const eventTypeLabels: Record<CelestialEvent['type'], string> = {
@@ -56,8 +59,12 @@ function dayLabel(localDate: string, today: string): string {
   return localDate.replaceAll('-', '.')
 }
 
-export function ObservationRecordsView() {
+const TIMELINE_PAGE_SIZE = 40
+
+export function ObservationRecordsView({ onOpenEcho }: { onOpenEcho?: (echoId: string) => void } = {}) {
   const snapshot = useUniverse()
+  const [visibleCount, setVisibleCount] = useState(TIMELINE_PAGE_SIZE)
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
   const owner = snapshot.owner!
   const today = dateService.toLocalDateString()
   const entries: TimelineEntry[] = []
@@ -67,14 +74,15 @@ export function ObservationRecordsView() {
     const event = snapshot.celestialEvents.find((item) => item.observationId === observation.id)
     if (event?.status === 'recovered') entries.push({
       id: event.id, localDate: observation.localDate, kind: 'event',
-      label: eventTypeLabels[event.type], text: eventSummary(event),
+      label: eventTypeLabels[event.type], text: eventSummary(event), significant: event.level === 'III' || event.level === 'OMEGA',
     })
   })
 
   snapshot.universeMoments.forEach((moment) => {
     const kind = momentKinds[moment.sourceType]
     if (!kind) return
-    entries.push({ id: moment.id, localDate: moment.localDate, kind, label: moment.title.replace(/。$/, ''), text: moment.summary })
+    const echo = snapshot.universeEchoes.find((item) => item.momentId === moment.id && item.state === 'revealed')
+    entries.push({ id: moment.id, localDate: moment.localDate, kind, label: moment.title.replace(/。$/, ''), text: moment.summary, echoId: echo?.id, significant: kind === 'structure' || kind === 'encounter' || kind === 'signal' })
   })
 
   snapshot.universeEchoes.filter((echo) => echo.state === 'revealed' && echo.revealedAt).forEach((echo) => {
@@ -85,6 +93,8 @@ export function ObservationRecordsView() {
       kind: 'signal',
       label: '发现一段旧回声',
       text: moment ? `来自「${moment.title.replace(/。$/, '')}」的历史信号已经可以重访。` : '一段属于这颗 Planet 的历史信号已经可以重访。',
+      echoId: echo.id,
+      significant: true,
     })
   })
 
@@ -110,18 +120,25 @@ export function ObservationRecordsView() {
   })
 
   const uniqueEntries = [...new Map(entries.map((entry) => [entry.id, entry])).values()]
-  const grouped = [...new Set(uniqueEntries.map((entry) => entry.localDate))]
+    .sort((left, right) => right.localDate.localeCompare(left.localDate) || left.id.localeCompare(right.id))
+  const visibleEntries = uniqueEntries.slice(0, visibleCount)
+  const grouped = [...new Set(visibleEntries.map((entry) => entry.localDate))]
     .sort((left, right) => right.localeCompare(left))
-    .map((localDate) => ({ localDate, entries: uniqueEntries.filter((entry) => entry.localDate === localDate) }))
+    .map((localDate) => ({ localDate, entries: visibleEntries.filter((entry) => entry.localDate === localDate) }))
   const structureCount = uniqueEntries.filter((entry) => entry.kind === 'structure').length
   const changeCount = uniqueEntries.filter((entry) => entry.kind === 'shaping' || entry.kind === 'signal' || entry.kind === 'encounter').length
+  const toggleEntry = (id: string) => setExpandedIds((current) => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    return next
+  })
 
   return (
     <section className="observation-records" data-testid="records-view">
       <header>
-        <small>UNIVERSE TIMELINE / {zodiacService.birthCode(owner.birthDate, '')}</small>
-        <h1>宇宙时间线</h1>
-        <p>这里记录这个宇宙已经发生过、并值得保留的变化。</p>
+        <small>TIME TRACK / {zodiacService.birthCode(owner.birthDate, '')}</small>
+        <h1>时间星轨</h1>
+        <p>沿着轨迹往回走，查看这个 Universe 曾经发生的变化。</p>
         {uniqueEntries.length > 0 && <div className="records-summary" aria-label="时间线摘要"><span>结构形成 · {structureCount}</span><i /><span>重要变化 · {changeCount}</span></div>}
       </header>
       {grouped.length === 0 ? (
@@ -132,15 +149,21 @@ export function ObservationRecordsView() {
             <article key={group.localDate} data-testid={`record-${group.localDate}`}>
               <header><strong>{dayLabel(group.localDate, today)}</strong><time>{group.localDate.replaceAll('-', '.')}</time></header>
               {group.entries.map((entry) => (
-                <div key={entry.id} className={`timeline-entry timeline-entry--${entry.kind}`} data-record-category={categoryLabels[entry.kind]}>
-                  <i aria-hidden="true" />
-                  <div><small>{categoryLabels[entry.kind]}</small><h2>{entry.label}</h2><p>{entry.text}</p></div>
+                <div key={entry.id} className={`timeline-entry timeline-entry--${entry.kind}${entry.significant ? ' is-significant' : ''}${expandedIds.has(entry.id) ? ' is-expanded' : ''}`} data-record-category={categoryLabels[entry.kind]}>
+                  <i className="timeline-glyph" aria-hidden="true" />
+                  <div>
+                    <button className="timeline-entry-summary" type="button" onClick={() => toggleEntry(entry.id)} aria-expanded={expandedIds.has(entry.id)}>
+                      <span><small>{categoryLabels[entry.kind]}{entry.echoId ? ' · 回声标记' : ''}</small><h2>{entry.label}</h2></span><em aria-hidden="true">⌄</em>
+                    </button>
+                    {expandedIds.has(entry.id) && <div className="timeline-entry-detail"><p>{entry.text}</p>{entry.echoId && onOpenEcho && <button type="button" onClick={() => onOpenEcho(entry.echoId!)}>重访这段回声 ›</button>}</div>}
+                  </div>
                 </div>
               ))}
             </article>
           ))}
         </div>
       )}
+      {visibleCount < uniqueEntries.length && <button className="timeline-load-more" type="button" onClick={() => setVisibleCount((count) => count + TIMELINE_PAGE_SIZE)}>继续沿星轨向过去 · 还有 {uniqueEntries.length - visibleCount} 条</button>}
       {(snapshot.collections.artifacts.length > 0 || snapshot.collections.giftTokens.length > 0) && (
         <footer className="record-collection">
           <small>已经回收的宇宙物件</small>

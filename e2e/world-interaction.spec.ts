@@ -19,7 +19,7 @@ test('Planet makes galaxy, real status, and gesture hierarchy explicit', async (
   await expect(page.getByText('持续观测')).toHaveCount(0)
   await galaxy.click()
   await expect(page.getByText('这里是与其他宇宙相遇、建立轨道并查看好友 Planet 的地方。')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '等待新的相遇' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '尚未发现其他宇宙' })).toBeVisible()
 })
 
 test('Planet observations differ by cell and remain stable at the same position', async ({ page }) => {
@@ -83,9 +83,8 @@ test('long press shapes a persistent surface glow', async ({ page }) => {
 test('recovered daily event explains continuity and freezes residual stardust', async ({ page }) => {
   await enterExistingUniverse(page)
   await page.getByRole('button', { name: '天象', exact: true }).click()
-  await expect(page.getByText('这里显示今天的宇宙变化与当前主要信号。')).toBeVisible()
-  await expect(page.getByLabel('今日天象场')).toBeVisible()
-  await expect(page.getByLabel('今日事件')).toBeVisible()
+  await expect(page.getByLabel('今天的天空与异常轨迹')).toBeVisible()
+  await expect(page.getByText('外围出现一条异常轨迹')).toBeVisible()
   const undiscovered = page.getByRole('button', { name: '追踪异常轨迹' })
   await expect(undiscovered).toBeVisible()
   await undiscovered.click()
