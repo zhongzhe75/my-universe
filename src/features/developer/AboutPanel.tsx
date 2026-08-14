@@ -33,7 +33,7 @@ export function AboutPanel({
       </button>
       <BackupPanel snapshot={snapshot} onRestored={onRestored} />
       <button className="version-signal" type="button" onClick={onVersionTap}>
-        v0.11.1-preview {developerMode && <span>· DEVELOPER ACCESS</span>}
+        v0.11.2-preview {developerMode && <span>· DEVELOPER ACCESS</span>}
       </button>
     </aside>
   )

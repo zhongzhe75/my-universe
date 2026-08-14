@@ -14,6 +14,7 @@ import type { PlanetShapingScreen } from '../features/planet/PlanetShapingPanel'
 import { worldCapabilityResolver } from '../core/capabilities/WorldCapabilityResolver'
 import { worldSceneOrchestrator, type WorldSceneElement } from '../core/world/WorldSceneOrchestrator'
 import { WorldSceneLayer } from '../features/planet/WorldSceneLayer'
+import { resolveWorldSceneFocusMode } from './WorldSceneFocusMode'
 
 const AboutPanel = lazy(() => import('../features/developer/AboutPanel').then((module) => ({ default: module.AboutPanel })))
 const ObserverProfileView = lazy(() => import('../features/identity/ObserverProfileView').then((module) => ({ default: module.ObserverProfileView })))
@@ -43,6 +44,8 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
   )
   const [aboutVisible, setAboutVisible] = useState(false)
   const [profileVisible, setProfileVisible] = useState(false)
+  const [profileScreen, setProfileScreen] = useState<'profile' | 'edit' | 'sharing'>('profile')
+  const [calibrationReturnView, setCalibrationReturnView] = useState<UniverseView>('planet')
   const [developerVisible, setDeveloperVisible] = useState(false)
   const publicPreviewScene = import.meta.env.MODE === 'public-preview'
     ? new URLSearchParams(window.location.search).get('scene')
@@ -77,6 +80,14 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
     ? worldSceneOrchestrator.candidates(snapshot, localDate)
     : worldSceneOrchestrator.resolve(snapshot, localDate, snapshot.app.planetLayerDebug.worldSceneDensity), [snapshot, localDate])
   const worldSceneForDisplay = worldScene
+  const focusMode = resolveWorldSceneFocusMode({
+    stardust: stardustShapingVisible,
+    planetShaping: Boolean(planetShaping),
+    observerProfile: profileVisible,
+    archive: aboutVisible || developerVisible,
+    restore: Boolean(snapshot.app.pendingRestoreConnection),
+  })
+  const worldModeActive = focusMode.kind === 'world'
 
   useEffect(() => {
     if (snapshot.calibration.status === 'completed') universeRepository.ensureTodayCycle()
@@ -116,7 +127,11 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
     let dispose: () => void = () => undefined
     void platformService.initialize(() => {
       if (unknownCoordinateVisible) { setUnknownCoordinateVisible(false); return true }
-      if (profileVisible) { setProfileVisible(false); return true }
+      if (profileVisible) {
+        if (profileScreen !== 'profile') setProfileScreen('profile')
+        else setProfileVisible(false)
+        return true
+      }
       if (coreExperience) { setCoreExperience(null); return true }
       if (activeSignalId) { setActiveSignalId(null); return true }
       if (activeEchoId) { setActiveEchoId(null); return true }
@@ -127,6 +142,7 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
       if (developerVisible) { setDeveloperVisible(false); return true }
       if (aboutVisible) { setAboutVisible(false); return true }
       if (planetShaping) { setPlanetShaping(null); return true }
+      if (stardustShapingVisible) { setStardustShapingVisible(false); return true }
       if (galaxyVisible) { setGalaxyVisible(false); return true }
       if (activeView !== 'planet') { setActiveView('planet'); return true }
       return false
@@ -134,7 +150,7 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
       if (universeRepository.getSnapshot().calibration.status === 'completed') universeRepository.ensureTodayCycle()
     }).then((cleanup) => { dispose = cleanup })
     return () => dispose()
-  }, [aboutVisible, profileVisible, developerVisible, galaxyVisible, planetShaping, activeView, activeEchoId, activeSignalId, activeResonanceId, activeBeaconId, beaconCreatorVisible, echoArchiveVisible, coreExperience, unknownCoordinateVisible])
+  }, [aboutVisible, profileVisible, profileScreen, developerVisible, galaxyVisible, planetShaping, stardustShapingVisible, activeView, activeEchoId, activeSignalId, activeResonanceId, activeBeaconId, beaconCreatorVisible, echoArchiveVisible, coreExperience, unknownCoordinateVisible])
 
   const activeEcho = activeEchoId ? snapshot.universeEchoes.find((item) => item.id === activeEchoId) : undefined
   const activeMoment = activeEcho ? snapshot.universeMoments.find((item) => item.id === activeEcho.momentId) : undefined
@@ -192,12 +208,12 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
   }
 
   return (
-    <div className="universe-shell">
-      <button className="universe-id-trigger" type="button" onClick={() => setAboutVisible(true)} aria-label="打开宇宙档案">
+    <div className="universe-shell" data-world-scene-mode={focusMode.kind} data-focus-context={focusMode.kind === 'focus' ? focusMode.context : undefined}>
+      {worldModeActive && <button className="universe-id-trigger" type="button" onClick={() => setAboutVisible(true)} aria-label="打开宇宙档案">
         <span>U</span><i />{identityService.fingerprintFor(owner.universeId).slice(0, 4)}
-      </button>
+      </button>}
       {activeView === 'planet' && (
-        <>
+        <div className="world-mode-scene" hidden={!worldModeActive} aria-hidden={!worldModeActive}>
         <WorldSceneLayer elements={worldSceneForDisplay} onActivate={activateWorldElement} showScores={snapshot.app.planetLayerDebug.worldSceneShowScores} />
         <PlanetView
           snapshot={snapshot}
@@ -208,7 +224,7 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
           pendingMilestone={immersiveExperienceOpen ? undefined : snapshot.milestones.pending[0]}
           onAcknowledgeMilestone={(id) => universeRepository.acknowledgeMilestone(id)}
           onOpenPhenomena={() => setActiveView('phenomena')}
-          onOpenProfile={() => setProfileVisible(true)}
+          onOpenProfile={() => { setProfileScreen('profile'); setProfileVisible(true) }}
           onOpenGalaxy={() => setGalaxyVisible(true)}
           onOpenSpectrum={() => setPlanetShaping({ screen: 'spectrum' })}
           onOpenSurface={() => setPlanetShaping({ screen: 'surface' })}
@@ -240,27 +256,31 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
           surfaceSeed={owner.universeId}
           zodiacSymbol={zodiac.symbol}
         />
-        </>
+        </div>
       )}
       {activeView === 'map' && (
         <CalibrationView
-          onReturnPlanet={() => setActiveView('planet')}
+          onReturnPlanet={() => setActiveView(calibrationReturnView)}
+          returnLabel={calibrationReturnView === 'phenomena' ? '今日天象' : snapshot.universe.planetState.designation}
           resumePendingProfile={snapshot.calibration.status === 'completed' && snapshot.milestones.pending.includes('CALIBRATION_ESTABLISHED')}
         />
       )}
-      <OrbitNavigation
+      {worldModeActive && <OrbitNavigation
         active={activeView}
-        onChange={setActiveView}
+        onChange={(view) => { if (view === 'map') setCalibrationReturnView('planet'); setActiveView(view) }}
         phenomenaSignal={Boolean(todayObservation && !todayObservation.firstViewedAt)}
-      />
+      />}
       <Suspense fallback={<div className="lazy-observation-fallback">正在连接观测层…</div>}>
-      {activeView === 'phenomena' && <DailyPhenomenaView onReturnPlanet={() => setActiveView('planet')} />}
+      {activeView === 'phenomena' && <DailyPhenomenaView onReturnPlanet={() => setActiveView('planet')} onOpenCalibration={() => { setCalibrationReturnView('phenomena'); setActiveView('map') }} />}
       {activeView === 'records' && <ObservationRecordsView onOpenEcho={(echoId) => { universeRepository.detectEcho(echoId); setActiveEchoId(echoId) }} />}
       {profileVisible && <ObserverProfileView
         snapshot={snapshot}
         visualState={planetVisualState}
-        onClose={() => setProfileVisible(false)}
-        onOpenMap={() => { setProfileVisible(false); setActiveView('map') }}
+        screen={profileScreen}
+        onClose={() => { if (profileScreen === 'profile') setProfileVisible(false); else setProfileScreen('profile') }}
+        onEdit={() => setProfileScreen('edit')}
+        onOpenSharing={() => setProfileScreen('sharing')}
+        onOpenMap={() => { setProfileVisible(false); setCalibrationReturnView('planet'); setActiveView('map') }}
         onOpenPlanet={() => { setProfileVisible(false); setActiveView('planet') }}
       />}
       {galaxyVisible && <GalaxyView snapshot={snapshot} onClose={() => setGalaxyVisible(false)} />}
@@ -349,7 +369,7 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
         onStabilize={() => { universeRepository.stabilizeUnknownCoordinate() }}
         onClose={() => setUnknownCoordinateVisible(false)}
       />}
-      {stardustShapingVisible && <StardustShapingExperience snapshot={snapshot} onClose={() => setStardustShapingVisible(false)} />}
+      {stardustShapingVisible && <StardustShapingExperience snapshot={snapshot} visualState={planetVisualState} designation={snapshot.universe.planetState.designation} zodiacSymbol={zodiac.symbol} onClose={() => setStardustShapingVisible(false)} />}
       {aboutVisible && (
         <AboutPanel
           snapshot={snapshot}
@@ -357,7 +377,7 @@ export function UniverseShell({ onReplayIntro, onClear }: { onReplayIntro: () =>
           onClose={() => setAboutVisible(false)}
           onVersionTap={handleVersionTap}
           onRestored={() => { setAboutVisible(false); setActiveView('planet') }}
-          onOpenProfile={() => { setAboutVisible(false); setProfileVisible(true) }}
+          onOpenProfile={() => { setAboutVisible(false); setProfileScreen('profile'); setProfileVisible(true) }}
         />
       )}
       {developerVisible && (

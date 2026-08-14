@@ -59,7 +59,7 @@ async function recoverTodaySignal(page: import('@playwright/test').Page) {
 
 async function openDeveloperPanel(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: '打开宇宙档案' }).click()
-  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
+  const version = page.getByRole('button', { name: /v0\.11\.2-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await expect(page.getByRole('complementary', { name: '观测校准台' })).toBeVisible()
 }
@@ -88,7 +88,8 @@ test('orbit navigation stays inside the universe world', async ({ page }) => {
   await page.getByRole('button', { name: '星图' }).click()
   await expect(page.getByText('十二个观测节点仍等待被看见。')).toBeVisible()
   await page.getByRole('button', { name: '天象', exact: true }).click()
-  await expect(page.getByText('Virgo 星域仍在等待星核参数。')).toBeVisible()
+  await expect(page.getByText('星域仍未稳定。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '触碰未稳定星图进入宇宙校准' })).toBeVisible()
   await page.getByRole('button', { name: '观测记录' }).click()
   await expect(page.getByText('当前观测记录不足')).toBeVisible()
   await expect(page.getByText('沿着轨迹往回走，查看这个 Universe 曾经发生的变化。')).toBeVisible()
@@ -170,7 +171,8 @@ test('reopening on the same day reuses the observation and never repeats its rew
   await page.reload()
   await expect(page.getByTestId('planet-view')).toBeVisible({ timeout: 5_000 })
   await page.getByRole('button', { name: '天象', exact: true }).click()
-  await expect(page.getByText(primarySignal)).toBeVisible()
+  await expect(page.getByText(primarySignal)).toHaveCount(0)
+  await expect(page.getByText('异常已经消失，只留下一点微光。')).toBeVisible()
   await expect(page.getByTestId('recovered-signal')).toBeVisible()
   await expect(page.getByRole('button', { name: '轻触回收未知星体' })).toHaveCount(0)
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('my-universe.snapshot.v1') ?? '{}'))

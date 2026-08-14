@@ -59,7 +59,7 @@ describe('Temporal privacy and Backup V1 / Schema V12', () => {
     const generated = await service.generateFormalBackup()
     expect(generated.file.formatVersion).toBe(1)
     expect(generated.file.schemaVersion).toBe(13)
-    expect(generated.file.appVersion).toBe('0.11.1')
+    expect(generated.file.appVersion).toBe('0.11.2')
     expect(generated.file.payload.universeMoments).toEqual(expected.universeMoments)
     expect(generated.file.payload.universeEchoes).toEqual(expected.universeEchoes)
     expect(generated.file.payload.hiddenSignals).toEqual(expected.hiddenSignals)

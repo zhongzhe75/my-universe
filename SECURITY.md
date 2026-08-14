@@ -2,7 +2,7 @@
 
 ## Supported status
 
-`v0.11.1-preview` 是计划中的第一次公开源码预览。API、Schema 与 Encounter 实现仍可能演进；production signing 和物理双机 NFC/BLE 验证尚未完成。
+`v0.11.2-preview` 是计划中的第一次公开源码预览。API、Schema 与 Encounter 实现仍可能演进；production signing 和物理双机 NFC/BLE 验证尚未完成。
 
 ## Reporting a vulnerability
 

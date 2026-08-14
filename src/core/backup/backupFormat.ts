@@ -9,7 +9,7 @@ export const BACKUP_FORMAT = 'my-universe-backup' as const
 export const BACKUP_FORMAT_VERSION = 1
 export const BACKUP_EXTENSION = '.myuniverse'
 export const BACKUP_MIME_TYPE = 'application/vnd.my-universe.backup+json'
-export const CURRENT_APP_VERSION = '0.11.1'
+export const CURRENT_APP_VERSION = '0.11.2'
 export const CURRENT_SCHEMA_VERSION = 13
 export const LEGACY_UNIVERSE_ID = 'Universe-0825'
 

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useUniverse } from '../../core/state/useUniverse'
 import { universeRepository } from '../../core/repository'
 import { dateService } from '../../services/date/DateService'
 import { platformService } from '../../services/platform/PlatformService'
 import type { CelestialEvent, DailyLuckyElement } from '../../core/models/universe'
 import { zodiacService } from '../../core/zodiac/ZodiacService'
+import { createZodiacFormationSnapshot } from '../../core/zodiac/zodiacFormationSnapshot'
+import { CalibrationStarMap } from '../calibration/CalibrationStarMap'
+import { calibrationNodes } from '../../content/calibration'
 
 const elementLabels: Record<DailyLuckyElement['type'], string> = {
   color: '颜色', weather: '天气意象', direction: '方向', food: '补给', time: '时间', gesture: '微小行为',
@@ -17,16 +20,17 @@ const levelLabels: Record<CelestialEvent['level'], string> = {
 function RecoveredSignal({ event }: { event: CelestialEvent }) {
   const snapshot = useUniverse()
   const token = snapshot.collections.giftTokens.find((item) => item.eventId === event.id)
+  const artifact = snapshot.collections.artifacts.find((item) => item.eventId === event.id)
+  const reward = (event.stardustAmount ?? 0) + (event.residualStardust ?? 0)
 
   return (
     <div className={`recovered-signal recovered-signal--${event.type}`} data-testid="recovered-signal">
-      <small>{levelLabels[event.level]} / RECOVERED</small>
-      <h3>{event.title}</h3>
-      <p>{event.description}</p>
-      {event.type === 'stardust' && <strong>回收到 {event.stardustAmount} 星尘</strong>}
-      <span className="residual-stardust">星尘残留 · {event.residualStardust ?? 0}</span>
-      {event.type === 'artifact' && <span>已进入宇宙收藏</span>}
-      {event.type === 'message' && <span>信号已写入观测记录</span>}
+      <small>{levelLabels[event.level]} / RESULT</small>
+      <h3>异常已经消失，只留下一点微光。</h3>
+      {reward > 0 && <div className="daily-reward"><span>获得</span><strong>+{reward} 星尘</strong></div>}
+      {event.type === 'artifact' && <span>{artifact ? `${artifact.title} · 已进入宇宙收藏` : '未知 Artifact 已进入宇宙收藏'}</span>}
+      {event.type === 'message' && <span>这段信号已写入观测记录。</span>}
+      {event.type === 'gift_token' && token && <span>{token.title} · 已保存至宇宙收藏</span>}
       {event.type === 'micro_mission' && !event.missionDisposition && (
         <div className="mission-disposition">
           <button type="button" onClick={() => universeRepository.setMissionDisposition(event.id, 'accepted')}>收下</button>
@@ -48,10 +52,12 @@ function RecoveredSignal({ event }: { event: CelestialEvent }) {
   )
 }
 
-export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => void }) {
+export function DailyPhenomenaView({ onReturnPlanet, onOpenCalibration }: { onReturnPlanet: () => void; onOpenCalibration: () => void }) {
   const snapshot = useUniverse()
   const owner = snapshot.owner!
   const zodiac = zodiacService.get(owner.zodiacId!)
+  const birthConstellation = useMemo(() => createZodiacFormationSnapshot(zodiac), [zodiac])
+  const answeredNodeIds = useMemo(() => new Set(snapshot.calibration.answers.map((answer) => answer.nodeId)), [snapshot.calibration.answers])
   const localDate = dateService.toLocalDateString()
   const observation = snapshot.dailyObservations.find((item) => item.localDate === localDate)
   const event = snapshot.celestialEvents.find((item) => item.localDate === localDate)
@@ -74,7 +80,21 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
     return (
       <section className="daily-phenomena daily-phenomena--waiting" data-testid="phenomena-view">
         <header className="phenomena-header"><small>{zodiac.nameEn.toUpperCase()} OBSERVATION FIELD</small><h2>今日天象</h2></header>
-        <div className="records-empty"><i /><p>{zodiac.nameEn} 星域仍在等待星核参数。</p></div>
+        <div className="daily-waiting-sky" aria-label="尚未稳定的今日天空">
+          <button className="daily-unsettled-field" type="button" onClick={onOpenCalibration} aria-label="触碰未稳定星图进入宇宙校准">
+            <CalibrationStarMap
+              answeredNodeIds={answeredNodeIds}
+              status={snapshot.calibration.status}
+              currentNodeId={calibrationNodes[snapshot.calibration.currentNodeIndex]?.id}
+              onCore={() => undefined}
+              zodiacName={zodiac.nameEn}
+              zodiacSymbol={zodiac.symbol}
+              birthConstellation={birthConstellation}
+              variant="observation"
+            />
+          </button>
+          <div><h3>星域仍未稳定。</h3><p>有一组观测节点尚未确认。</p><small>触碰正在呼吸的星图</small></div>
+        </div>
       </section>
     )
   }
@@ -100,7 +120,7 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
   }
 
   return (
-    <section className="daily-phenomena" data-testid="phenomena-view">
+    <section className={`daily-phenomena${event.status === 'recovered' ? ' daily-phenomena--recovered' : ''}`} data-testid="phenomena-view">
       <header className="phenomena-header">
         <small>DAILY CELESTIAL / {localDate.replaceAll('-', '.')}</small>
         <h1>今日天象</h1>
@@ -130,17 +150,17 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
         </div>
       </div>
 
-      <article className="daily-reading" data-testid="daily-observation">
+      {event.status !== 'recovered' && <article className="daily-reading" data-testid="daily-observation">
         <small>今天的主要现象</small>
         <p className="daily-primary-signal">{observation.primarySignal}</p>
         {observation.secondarySignal && <p className="daily-secondary-signal">{observation.secondarySignal}</p>}
-      </article>
+      </article>}
 
       {event.status === 'recovered' && (
         <section className="daily-recovered-layer" aria-label="回收结果"><RecoveredSignal event={event} /></section>
       )}
 
-      <section className="daily-guidance-grid" aria-label="今日观测提示">
+      {event.status !== 'recovered' && <section className="daily-guidance-grid" aria-label="今日观测提示">
         <div className="daily-guidance">
           <small>今日适合</small>
           {observation.goodFor.map((item) => <p key={item.id}>{item.text}</p>)}
@@ -157,9 +177,9 @@ export function DailyPhenomenaView({ onReturnPlanet }: { onReturnPlanet: () => v
             <span>{observation.luckyElement.value}</span>
           </div>
         )}
-      </section>
+      </section>}
 
-      {event.status === 'recovered' && <div className="daily-continuity"><strong>今日天象已记录。</strong><span>新的天象会在下一次日期变化后形成。</span><small>下一次观测 · 明日</small></div>}
+      {event.status === 'recovered' && <div className="daily-continuity"><strong>今日天象已记录。</strong><small>下一次观测 · 明日</small></div>}
 
       {event.status === 'recovered' && snapshot.milestones.pending.includes('DAILY_CELESTIAL_ESTABLISHED') && (
         <button className="return-with-signal" type="button" onClick={onReturnPlanet}>让星光返回 {snapshot.universe.planetState.designation}</button>

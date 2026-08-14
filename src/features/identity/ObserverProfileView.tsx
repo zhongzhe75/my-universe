@@ -7,17 +7,25 @@ import { createZodiacFormationSnapshot } from '../../core/zodiac/zodiacFormation
 import { BirthConstellationField } from '../../components/space/BirthConstellationField'
 import { Planet } from '../planet/Planet'
 import { OwnerProfilePanel } from './OwnerProfilePanel'
+import { PublicObservationScope } from './PublicObservationScope'
+import { SecondaryPageHeader } from '../../components/navigation/SecondaryPageHeader'
 
 export function ObserverProfileView({
   snapshot,
   visualState,
+  screen,
   onClose,
+  onEdit,
+  onOpenSharing,
   onOpenMap,
   onOpenPlanet,
 }: {
   snapshot: UniverseSnapshot
   visualState: ComposedPlanetVisualState
+  screen: 'profile' | 'edit' | 'sharing'
   onClose: () => void
+  onEdit: () => void
+  onOpenSharing: () => void
   onOpenMap: () => void
   onOpenPlanet: () => void
 }) {
@@ -38,6 +46,23 @@ export function ObserverProfileView({
     temporal: { ...visualState.temporal, echoes: [], glyphs: [], signal: undefined },
     resonance: { ...visualState.resonance, traces: [], event: undefined },
   }), [visualState])
+
+  if (screen === 'sharing') return <PublicObservationScope snapshot={snapshot} onBack={onClose} />
+
+  if (screen === 'edit') {
+    return (
+      <section className="observer-profile-view observer-profile-view--editor" aria-label="编辑档案" data-testid="observer-profile-editor" style={spectrumStyle}>
+        <SecondaryPageHeader
+          backLabel="返回观测者档案"
+          eyebrow="OWNER DATA"
+          title="编辑档案"
+          description="这里的资料属于这个 Universe；只有生日校正会重新形成星座与 Planet 编号。"
+          onBack={onClose}
+        />
+        <OwnerProfilePanel snapshot={snapshot} editable />
+      </section>
+    )
+  }
 
   return (
     <section className="observer-profile-view" aria-label="观测者档案" data-testid="observer-profile-view" style={spectrumStyle}>
@@ -73,6 +98,12 @@ export function ObserverProfileView({
       </section>
 
       <OwnerProfilePanel snapshot={snapshot} />
+      <div className="observer-profile-actions">
+        <button type="button" className="observer-edit-entry" onClick={onEdit}>编辑档案</button>
+        <button type="button" className="observer-sharing-entry" onClick={onOpenSharing}>
+          <span><small>PUBLIC OBSERVATION</small><b>对外观测范围</b><em>决定宇宙相遇时，别人能够看到哪些公开信息。</em></span><i>→</i>
+        </button>
+      </div>
     </section>
   )
 }

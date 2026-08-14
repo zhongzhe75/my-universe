@@ -32,7 +32,7 @@ async function openArchive(page: Page) {
 
 async function openDeveloperPanel(page: Page) {
   await page.getByRole('button', { name: '打开宇宙档案' }).click()
-  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
+  const version = page.getByRole('button', { name: /v0\.11\.2-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await expect(page.getByRole('complementary', { name: '观测校准台' })).toBeVisible()
 }
@@ -200,6 +200,7 @@ test('birthday correction keeps the Universe ID and history while updating futur
   await expect(page.getByTestId('planet-view')).toBeVisible({ timeout: 6_000 })
   const before = await snapshot(page)
   await openArchive(page)
+  await page.getByRole('button', { name: '编辑档案' }).click()
   await page.getByRole('button', { name: '校正生日' }).click()
   const fields = page.locator('.profile-editor .birth-fields input')
   await fields.nth(0).fill('3')
@@ -219,15 +220,17 @@ test('public profile changes increment revision and a peer revision can be detec
   await createOwner(page)
   const initialRevision = (await snapshot(page)).owner.profileRevision
   await openArchive(page)
+  await page.getByRole('button', { name: '编辑档案' }).click()
   const nameRow = page.locator('.owner-profile-panel dl > div').filter({ hasText: '姓名' })
   await nameRow.getByRole('button', { name: '修改' }).click()
   await page.locator('.profile-editor input').fill('公开的新名字')
   await page.locator('.profile-editor').getByRole('button', { name: '保存' }).click()
   expect((await snapshot(page)).owner.profileRevision).toBe(initialRevision + 1)
 
+  await page.getByRole('button', { name: '返回观测者档案' }).click()
   await page.getByRole('button', { name: '返回 Planet', exact: true }).click()
   await page.getByRole('button', { name: '打开宇宙档案' }).click()
-  const version = page.getByRole('button', { name: /v0\.11\.1-preview/ })
+  const version = page.getByRole('button', { name: /v0\.11\.2-preview/ })
   for (let index = 0; index < 7; index += 1) await version.click()
   await page.getByRole('button', { name: 'Create Mock Peer' }).click()
   await expect(page.getByText(/Mock peer/)).toBeVisible()

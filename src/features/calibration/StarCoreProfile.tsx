@@ -10,6 +10,7 @@ export function StarCoreProfile({
   signature,
   onViewSignature,
   planetDesignation,
+  returnLabel,
 }: {
   results: CalibrationAxisResult[]
   onBack: () => void
@@ -17,6 +18,7 @@ export function StarCoreProfile({
   signature?: UniverseSignature
   onViewSignature?: () => void
   planetDesignation: string
+  returnLabel?: string
 }) {
   const descriptions = createCoreDescription(results)
 
@@ -53,7 +55,7 @@ export function StarCoreProfile({
         </button>
       )}
       {onReturnPlanet && (
-        <button className="profile-return-planet" type="button" onClick={onReturnPlanet}>返回 {planetDesignation}</button>
+        <button className="profile-return-planet" type="button" onClick={onReturnPlanet}>返回 {returnLabel ?? planetDesignation}</button>
       )}
     </section>
   )

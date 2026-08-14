@@ -90,7 +90,7 @@ test('recovered daily event explains continuity and freezes residual stardust', 
   await undiscovered.click()
   await expect(page.getByTestId('celestial-event-detected')).toBeVisible()
   await page.getByRole('button', { name: '轻触回收未知星体' }).click()
-  await expect(page.getByText('新的天象会在下一次日期变化后形成。')).toBeVisible()
+  await expect(page.getByText('下一次观测 · 明日')).toBeVisible()
   const event = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}').celestialEvents.at(-1), storageKey)
   expect(event.residualStardust).toBeGreaterThanOrEqual(6)
   expect(event.residualClaimedAt).toBeTruthy()

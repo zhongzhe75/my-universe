@@ -39,7 +39,7 @@ export function CalibrationStarMap({
       : '开始校准'
 
   return (
-    <div className={`calibration-star-map calibration-star-map--${variant}${complete ? ' is-complete' : ''}`} aria-label={`艺术化 ${zodiacName} 校准星图`}>
+    <div className={`calibration-star-map calibration-star-map--${variant}${complete ? ' is-complete' : ''}`} aria-label={`艺术化 ${zodiacName} 校准星图`} data-focus-hierarchy={variant === 'observation' ? 'calibration' : undefined}>
       <BirthConstellationField snapshot={birthConstellation} phase="background" placement="map" />
       <svg viewBox="0 0 320 340" aria-hidden="true">
         <g className="calibration-connections">
@@ -63,12 +63,14 @@ export function CalibrationStarMap({
       {signature && <div className="calibration-signature"><SignatureGlyph signature={signature} compact /></div>}
       {calibrationNodes.map((node, index) => {
         const answered = answeredNodeIds.has(node.id)
+        const state = currentNodeId === node.id ? 'current' : answered ? 'completed' : 'unanswered'
         return (
           <span
             key={node.id}
             className={`calibration-map-node${answered ? ' is-answered' : ''}${currentNodeId === node.id ? ' is-current' : ''}`}
             style={{ left: `${node.position.x / 3.2}%`, top: `${node.position.y / 3.4}%` }}
             aria-hidden="true"
+            data-calibration-state={state}
           >
             <i />
             <small>{`${index + 1}`.padStart(2, '0')}</small>

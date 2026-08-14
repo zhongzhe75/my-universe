@@ -21,9 +21,11 @@ function motionDuration(milliseconds: number): number {
 
 export function CalibrationView({
   onReturnPlanet,
+  returnLabel,
   resumePendingProfile = false,
 }: {
   onReturnPlanet: () => void
+  returnLabel?: string
   resumePendingProfile?: boolean
 }) {
   const snapshot = useUniverse()
@@ -96,6 +98,7 @@ export function CalibrationView({
         signature={signature}
         onViewSignature={() => setMode('signature')}
         planetDesignation={snapshot.universe.planetState.designation}
+        returnLabel={returnLabel}
       />
     )
   }

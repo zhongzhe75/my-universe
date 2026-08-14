@@ -2,7 +2,7 @@
 
 Encounter 让两台 Android 设备在没有账号、后端或互联网的情况下建立 Peer Universe。NFC 用于近距离 bootstrap，BLE/GATT 用于后续加密消息传输。
 
-本文描述 `v0.11.1-preview` 的实现状态。协议、simulation、native build 与 codec/crypto tests 已存在；本轮 UX 重构没有修改 Protocol v1、Native、Reader/HCE、BLE、GATT 或 Crypto。
+本文描述 `v0.11.2-preview` 的实现状态。协议、simulation、native build 与 codec/crypto tests 已存在；本轮 UX 收口仅调整 Observer Profile 的现有公开设置入口，没有修改 Protocol v1、Native、Reader/HCE、BLE、GATT 或 Crypto。物理双机验证仍为 paused / pending。
 
 ## Fixed radio identifiers
 
