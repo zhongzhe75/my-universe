@@ -1,4 +1,4 @@
-# 我的宇宙 / My Universe
+# My Universe / 我的宇宙
 
 一个完全离线、会随着时间持续变化的私人数字宇宙。
 
@@ -8,7 +8,7 @@
 
 **宇宙可以建立，但永远不会完成。**
 
-`v0.11.2-preview` 是计划中的第一次公开源码预览，当前目标平台是 Android。Web 版本用于开发和自动化测试。
+`v0.11.2-preview` 是第一次公开源码 Preview，不是正式稳定版本。当前目标平台是 Android；Web 版本用于开发和自动化测试。
 
 ## Screenshots
 
@@ -51,7 +51,7 @@ Moment、Echo、Hidden Signal、Star Wish 与 Future Beacon 让过去和未来�
 
 ### Universe Encounter
 
-Android 上通过 NFC bootstrap 与 BLE/GATT 离线建立 Peer Universe，在双方确认后交换公开 Snapshot。
+Android 上通过 NFC bootstrap 与 BLE/GATT 离线建立 Peer Universe，在双方确认后交换公开 Snapshot。Initiator 使用 HCE、BLE advertiser 与 GATT server；Receiver 使用 NFC Reader Mode、BLE scan 与 GATT client。
 
 ### Offline & Portable
 
@@ -72,19 +72,19 @@ My Universe is not designed around completion, levels, streaks, or mandatory dai
 ```text
 Implementation:
 ✓ protocol v1
-✓ simulation
-✓ native build
+✓ native implementation
 ✓ crypto/codec tests
-⚠ physical validation in progress
+✓ simulation / automated regression
+⚠ physical multi-device radio validation paused / pending
 ```
 
-第一次物理双机 smoke test 已暴露并修复 Reader Mode 生命周期、严格 AID 校验和本机身份假阳性问题；第二轮物理验证正在进行。自动化验证协议状态机与隐私边界，但不能替代两台真实 Android 设备上的 NFC HCE、Reader Mode、BLE advertisement、GATT 和系统权限行为。
+先前的物理双机 smoke test 暴露并修复了 Reader Mode 生命周期、严格 AID 校验、本机身份假阳性与角色路由问题。协议、native 实现以及自动化/模拟回归已经存在；更广泛的物理多设备射频兼容性验证目前暂停并仍待完成。自动化验证协议状态机与隐私边界，但不能替代两台真实 Android 设备上的 NFC HCE、Reader Mode、BLE advertisement、GATT 和系统权限行为。
 
 ### Binary distribution
 
 **No official APK is distributed in this preview.**
 
-`v0.11.2-preview` 目前只计划发布源码。完成物理多设备 NFC/BLE 验证与 production signing 后，才会考虑提供正式签名的 Android binary。请勿将本地 Debug APK 视为官方分发包。
+`v0.11.2-preview` 仅发布源码。完成物理多设备 NFC/BLE 验证与 production signing 后，才会考虑提供正式签名的 Android binary。请勿将本地 Debug APK 视为官方分发包。
 
 ## Quick Start
 

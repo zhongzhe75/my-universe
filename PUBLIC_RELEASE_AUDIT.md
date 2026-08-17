@@ -1,6 +1,6 @@
 # Public Release Audit — v0.11.2-preview
 
-审计范围：当前工作区在首次本地 Git 初始化前的全部文件。发布策略为 Source Preview；不发布 APK/AAB，不自动创建或推送远端仓库。
+审计范围：首次公开发布候选 `main` 的 tracked tree、可达 Git 历史、公开截图、文档与构建配置。发布策略为 Source Preview；不发布 APK/AAB 或本地交付报告。
 
 ## SAFE_PUBLIC
 
@@ -43,13 +43,11 @@
 
 AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，因此保留。Protocol v1 payload、ECDH/HKDF/AES-GCM、关系认证与 commit 状态机均未改变。TypeScript simulation、Android Native、公开文档和测试已同步；新 ID 由 Web 和 Android 单元测试冻结。由于旧 UUID 尚未形成公开/物理验证兼容面，本次是合理的低成本调整窗口。
 
-## NEEDS_REVIEW
+## KNOWN_PREVIEW_LIMITS
 
 - 选择正式 LICENSE；当前仓库没有授予复用许可，见 `LICENSE_DECISION.md`。
-- GitHub 仓库最终 public/private 选择、Description、Topics 与 Security Advisory 设置。
-- 是否创建 `v0.11.2-preview` Release；本 Preview 不应附 APK。
 - Production keystore/signing 的最终配置。
-- 修复 role routing 后的下一轮两台真实 Android 设备 NFC/BLE smoke/regression 验证（Physical validation in progress）。
+- 修复 role routing 后的下一轮两台真实 Android 设备 NFC/BLE smoke/regression 验证（physical multi-device radio validation paused / pending）。
 
 ## Sensitive and path scans
 
@@ -68,7 +66,7 @@ AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，�
 ## Validation
 
 - TypeScript typecheck：通过。
-- Vitest：40 files / 254 tests 通过；新增 Native lifecycle、strict AID、BLE gate、self-fallback 与 role-specific ready copy regression。
+- Vitest：41 files / 257 tests 通过；包含 Native lifecycle、strict AID、BLE gate、self-fallback 与 role-specific ready copy regression。
 - Playwright：第二次全量 73 passed / 4 recording-only skipped；Encounter 12/12 与 Backup 6/6 通过。首次全量唯一既有 Planet 拖拽时序失败已单独复跑并在第二次全量通过。
 - Production Web build：通过。
 - 缺少 `src/content/private.ts` 时 typecheck 和 production build：通过，确认 public fallback 可用。
@@ -82,4 +80,4 @@ AID `F04D59554E4956` 解码为通用 `MYUNIV`，没有生日或私人含义，�
 
 # READY TO PUSH
 
-前提：推送前由仓库所有者确认 LICENSE、公开可见性和 GitHub metadata；任何 GitHub Release 都不得附带当前 Debug APK。
+发布边界：仓库以 public source preview 公开，但没有复用 license；任何 GitHub Release 都不得附带当前 Debug/unsigned APK 或 AAB。

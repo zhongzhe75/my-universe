@@ -31,13 +31,13 @@ NFC payload 不包含完整 Owner repository、backup 或 Relationship Secret。
 
 ## BLE transfer
 
-Receiver 以固定 Service UUID 和本次随机 session token 广播。Initiator 使用同一 token 扫描匹配设备；token 用于把 NFC bootstrap 与 BLE peer 绑定，广告中不放身份资料。
+Initiator 在 HCE bootstrap 就绪的同时启动 BLE advertiser 和 GATT server，以固定 Service UUID 和本次随机 session token 广播。Receiver 只有在 Reader Mode 完整重组并验证 NFC bootstrap 后，才使用同一 token 启动 BLE scan，并以 GATT client 连接 Initiator。token 用于把 NFC bootstrap 与 BLE peer 绑定，广告中不放身份资料。
 
 GATT 使用单一 RX 和 TX characteristic。较大 encrypted envelope 被分片，frame 带 message ID、sequence、总长度和 hash；接收端拒绝缺片、乱序 identity、长度或 hash 不一致。
 
 ## Session cryptography
 
-双方使用临时 ECDH key agreement，结合 session ID、两个 nonce 与 Protocol version，通过 HKDF-SHA256 派生本次 session key。消息 envelope 使用 AES-GCM，additional authenticated data 绑定 session、message type 与 sequence。
+双方使用临时 P-256 ECDH key agreement，结合 session ID、两个 nonce 与 Protocol version，通过 HKDF-SHA256 派生 256-bit session key。消息 envelope 使用 AES-256-GCM，additional authenticated data 绑定 session、message type 与 sequence。
 
 临时 key 只服务本次 Encounter；Relationship Secret 是首次建立关系时生成的独立随机认证材料。
 

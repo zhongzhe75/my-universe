@@ -22,6 +22,9 @@ src/assets/memories/*
 *.aar
 *.jks
 *.keystore
+*.p12
+*.pem
+*.key
 android/keystore.properties
 android/local.properties
 android/release/
@@ -38,6 +41,18 @@ android/app/src/main/res/xml/config.xml
 outputs/
 artifacts/
 work/
+recordings/
+*.webm
+SHA256SUMS
+SHA256SUMS.txt
+REPORT.md
+
+# Local databases and ad-hoc private backups
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
 
 # Test and diagnostics output
 coverage/
@@ -59,6 +74,7 @@ WORLD_PHILOSOPHY.md
 
 # IDE / OS
 .idea/
+.vscode/
 *.iml
 .DS_Store
 Thumbs.db
