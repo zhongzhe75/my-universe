@@ -25,7 +25,7 @@ describe('UniverseBackupService', () => {
 
   beforeEach(() => {
     storage = new MemoryStorage()
-    dates = new DateService(() => new Date(2026, 7, 25, 21, 36, 0))
+    dates = new DateService(() => new Date('2026-08-25T21:36:00+08:00'))
     repository = new UniverseRepository(storage, dates)
     repository.completeOwnerSetup({ displayName: 'Aster', birthDate: { month: 8, day: 25 }, gender: 'female' })
     gateway = new RecordingGateway()
